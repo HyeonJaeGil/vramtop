@@ -1,7 +1,6 @@
 # vramtop
 
-CPU, memory and NVIDIA GPU monitor for your PC and SSH servers, one tab per
-machine.
+A simple GPU monitor that watches all your machines from one window.
 
 <img src="docs/screenshot.png" alt="vramtop showing a server with four GPUs" width="720">
 
