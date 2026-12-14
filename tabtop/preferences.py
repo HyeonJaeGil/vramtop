@@ -9,6 +9,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gtk
 
 from . import autostart
+from .dialogs import ServerDialog
 
 
 class Preferences(Adw.PreferencesWindow):
@@ -47,7 +48,7 @@ class Preferences(Adw.PreferencesWindow):
         self.servers = Adw.PreferencesGroup(title="Servers")
         page.add(self.servers)
         self._server_rows: list[Gtk.Widget] = []
-        self._fill_servers()
+        self.fill_servers()
 
         from .window import shortcuts
 
@@ -82,8 +83,11 @@ class Preferences(Adw.PreferencesWindow):
             row.add_suffix(Gtk.Label(label=unit))
         return row
 
-    def _fill_servers(self) -> None:
-        """(Re)build the server rows. Local is not a server and is not listed."""
+    def fill_servers(self) -> None:
+        """(Re)build the server rows. Local is not a server and is not listed.
+
+        The window calls this again whenever servers are added, changed or reordered.
+        """
         for row in self._server_rows:
             self.servers.remove(row)
         self._server_rows = []
@@ -101,7 +105,7 @@ class Preferences(Adw.PreferencesWindow):
                 row.add_suffix(button)
             self._server_rows.append(row)
         add = Adw.ActionRow(title="+ Add server", activatable=True)
-        add.connect("activated", lambda _row: self.win.activate_action("win.add-server", None))
+        add.connect("activated", lambda _row: ServerDialog(self, None, self.win.add_host).present())
         self._server_rows.append(add)
         for row in self._server_rows:
             self.servers.add(row)

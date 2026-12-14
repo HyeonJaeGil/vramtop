@@ -132,6 +132,7 @@ class Window(Adw.ApplicationWindow):
 
         self.expanded = {key for key in state.get("expanded", []) if isinstance(key, str)}
         self.set_default_size(saved("width", 920), saved("height", 600))
+        HostView.size = self.get_default_size()  # until the first real allocation
         self.icons = {s: _status_icon(s) for s in ("connected", "connecting", "disconnected")}
 
         header = Adw.HeaderBar()
@@ -153,6 +154,7 @@ class Window(Adw.ApplicationWindow):
         self.tabs.connect("page-reordered", self._on_reordered)
         self._closing = None
         self._reorder_queued = False
+        self._preferences: Preferences | None = None
         self.toasts = Adw.ToastOverlay(child=self.tabs)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(header)
@@ -164,7 +166,7 @@ class Window(Adw.ApplicationWindow):
             "add-server": lambda: ServerDialog(self, None, self.add_host).present(),
             "edit-server": lambda: self.edit_host(self.current()),
             "reconnect": lambda: self.current().session.reconnect(),
-            "preferences": lambda: Preferences(self).present(),
+            "preferences": self._show_preferences,
             "shortcuts": self._show_shortcuts,
             "about": self._show_about,
             "next-tab": lambda: self._select(self._position() + 1),
@@ -235,6 +237,7 @@ class Window(Adw.ApplicationWindow):
     def _after_reorder(self) -> bool:
         """A tab was dragged: keep Local first and store the new server order."""
         self._reorder_queued = False
+        self._preferences: Preferences | None = None
         self.tabs.reorder_first(self.tab_list[0].page)
         self.tab_list.sort(key=lambda tab: self.tabs.get_page_position(tab.page))
         self._save_hosts()
@@ -257,6 +260,8 @@ class Window(Adw.ApplicationWindow):
     def _save_hosts(self) -> None:
         self.config.hosts = [tab.host for tab in self.tab_list[1:]]
         save_config(self.config)
+        if self._preferences:
+            self._preferences.fill_servers()
 
     def add_host(self, host: Host) -> None:
         tab = HostTab(self, host)
@@ -291,6 +296,16 @@ class Window(Adw.ApplicationWindow):
                 tab.refresh()
 
     # Menu
+
+    def _show_preferences(self) -> None:
+        if not self._preferences:  # one window, however often Ctrl+, is pressed
+            self._preferences = Preferences(self)
+            self._preferences.connect("close-request", self._on_preferences_closed)
+        self._preferences.present()
+
+    def _on_preferences_closed(self, _window) -> bool:
+        self._preferences = None
+        return False
 
     def _show_shortcuts(self) -> None:
         rows = "".join(
