@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: apt-get update && apt-get install -y --no-install-recommends python3-pip make
       - run: pip install ruff==0.17.7
       - run: make lint
@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: apt-get update && apt-get install -y --no-install-recommends python3-pytest make
       - run: make test
 
@@ -33,13 +33,13 @@ jobs:
     runs-on: ubuntu-latest
     container: ubuntu:22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: >
           apt-get update && apt-get install -y --no-install-recommends
           make debhelper dh-python python3 lintian
       - run: make deb
       - run: lintian --fail-on error dist/*.deb
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: deb
           path: dist/*.deb
@@ -55,7 +55,7 @@ jobs:
         image: ["ubuntu:22.04", "ubuntu:24.04"]
     container: ${{ matrix.image }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: deb
       - name: Install with apt, from the official archive only
@@ -76,12 +76,12 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: deb
       - name: The tag has to match the version in pyproject.toml
         run: test -f "tabtop_${GITHUB_REF_NAME#v}_all.deb"
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: tabtop_*.deb
           generate_release_notes: true
