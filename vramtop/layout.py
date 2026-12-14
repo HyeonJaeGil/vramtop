@@ -184,7 +184,7 @@ def _host_screen(p: _Page, v: HostState, height: float, button_h: int) -> None:
         right = f"every {v.interval}s"
     else:
         parts, right = [(v.name, "bold"), (load, "")], f"{v.interval}s"
-    p.host_line(parts, f"data {int(v.age)}s old" if out.stale else right)
+    p.host_line(parts, f"data {max(0, int(v.age))}s old" if out.stale else right)
     p.gap()
 
     # CPU and MEM bars have the same length; the value column fits "38.9G/62.7G".
@@ -223,7 +223,7 @@ def _host_screen(p: _Page, v: HostState, height: float, button_h: int) -> None:
                    y=p.y + (button_h - p.lh) / 2)  # fmt: skip
         p.y += button_h
 
-    used = s.mem_total_kb - s.mem_available_kb
+    used = max(0, s.mem_total_kb - s.mem_available_kb)
     p.text(p.x0, "MEM")
     p.bar(bar_x, bar_w, 14, used / s.mem_total_kb if s.mem_total_kb else 0, accent=True)
     p.text(p.x1, f"{fmt_gib(used)}/{fmt_gib(s.mem_total_kb)}", "bold", right=True)
@@ -260,7 +260,7 @@ def _host_screen(p: _Page, v: HostState, height: float, button_h: int) -> None:
     if p.roomy:
         col = pwr_end + g
     mem_x = p.col(col)
-    flex = p.x1 - mem_x - (2 + mem_w + 3 + 5) * p.cw
+    flex = max(p.x1 - mem_x - (2 + mem_w + 3 + 5) * p.cw, 0.0)
     mem_bar = flex * 5 / 8
     mem_end = mem_x + mem_bar + (2 + mem_w) * p.cw
     util_x = mem_end + 3 * p.cw
@@ -380,7 +380,8 @@ def _problem_screen(p: _Page, v: HostState, button_h: int) -> None:
         last = f" · last data {fmt_ago(v.age)}" if v.age is not None else ""
         p.host_line(parts, "disconnected" + last, "error")
         p.line()
-        for line in textwrap.wrap(v.error, p.cols) + textwrap.wrap(_advice(v), p.cols):
+        wrap_cols = max(1, p.cols)
+        for line in textwrap.wrap(v.error, wrap_cols) + textwrap.wrap(_advice(v), wrap_cols):
             p.text(p.x0, line)
             p.line()
         p.line()
@@ -415,11 +416,11 @@ def tooltip(v: HostState) -> str:
         head = f"connected · {len(s.cores)} cores"
         cpu = f"CPU   {_or_dash(s.cpu, '{:.1f}%')}"
         load = "load {:.2f} {:.2f} {:.2f}".format(*s.load)
-        used = s.mem_total_kb - s.mem_available_kb
+        used = max(0, s.mem_total_kb - s.mem_available_kb)
         frac = used / s.mem_total_kb if s.mem_total_kb else 0
         lines = [
             f"{v.name}  {head:>{max(width - len(v.name) - 2, len(head))}}",
-            f"{cpu}  {load:>{width - len(cpu) - 2}}",
+            f"{cpu}  {load:>{max(0, width - len(cpu) - 2)}}",
             f"MEM   {_meter(frac)}   {fmt_gib(used)}/{fmt_gib(s.mem_total_kb)}",
         ]
         # Bars are for memory only; utilisation is just a number.

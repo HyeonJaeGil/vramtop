@@ -25,29 +25,55 @@ class App(Adw.Application):
         super().__init__(application_id=APP_ID, flags=flags)
         self.smoke = smoke
         self.failed = False
+        self._quitting = False
+        self._signal_sources: list[int] = []
+        self._orig_excepthook = None
 
     def do_startup(self):
         Adw.Application.do_startup(self)
-        css = Gtk.CssProvider()
-        css.load_from_path(str(Path(__file__).with_name("style.css")))
-        Gtk.StyleContext.add_provider_for_display(
-            Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
-        )
+        display = Gdk.Display.get_default()
+        if display:
+            css = Gtk.CssProvider()
+            css.load_from_path(str(Path(__file__).with_name("style.css")))
+            Gtk.StyleContext.add_provider_for_display(
+                display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
         Gtk.Window.set_default_icon_name(APP_ID)
         session.broker = Broker(self._prompt)
         session.broker.serve()
-        self.connect("shutdown", lambda _app: session.broker.close())
         quit_action = Gio.SimpleAction.new("quit", None)
         quit_action.connect("activate", self._on_quit)
         self.add_action(quit_action)
         # Logging out or `kill` ends the app with a signal: close properly then too.
         for number in (signal.SIGTERM, signal.SIGINT):
-            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self._on_signal)
+            self._signal_sources.append(
+                GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self._on_signal)
+            )
+
+    def do_shutdown(self):
+        for source in self._signal_sources:
+            GLib.source_remove(source)
+        self._signal_sources.clear()
+        if self._orig_excepthook is not None:
+            sys.excepthook = self._orig_excepthook
+            self._orig_excepthook = None
+        for window in list(self.get_windows()):
+            if isinstance(window, Window):
+                window.teardown()
+        if session.broker:
+            session.broker.close()
+            session.broker = None
+        Adw.Application.do_shutdown(self)
 
     def _prompt(self, name: str, prompt: str, done) -> None:
         """ssh wants a password, a key passphrase or a verification code for a server."""
         parent = self.get_active_window()
         if not parent or not parent.get_visible():
+            parent = next(
+                (w for w in self.get_windows() if isinstance(w, Window) and w.get_visible()),
+                None,
+            )
+        if not parent:
             done(None)  # closed to the background: no window out of nowhere
             return
         dialog = Gtk.MessageDialog(
@@ -61,13 +87,22 @@ class App(Adw.Application):
         dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
         dialog.add_button("Connect", Gtk.ResponseType.ACCEPT).add_css_class("suggested-action")
         dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+        settled = False
+
+        def finish(answer: str | None) -> None:
+            nonlocal settled
+            if settled:
+                return
+            settled = True
+            done(answer)
 
         def answered(dialog, response):
             text = entry.get_text()
             dialog.destroy()
-            done(text if response == Gtk.ResponseType.ACCEPT else None)
+            finish(text if response == Gtk.ResponseType.ACCEPT else None)
 
         dialog.connect("response", answered)
+        dialog.connect("destroy", lambda _dialog: finish(None))
         dialog.present()
         entry.grab_focus()
 
@@ -78,10 +113,21 @@ class App(Adw.Application):
         self.quit()
 
     def _on_signal(self) -> bool:
-        self.activate_action("quit", None)
+        if not self._quitting:
+            self._quitting = True
+            self.activate_action("quit", None)
         return GLib.SOURCE_CONTINUE
 
     def do_activate(self):
+        if self.smoke and self._orig_excepthook is None:
+            self._orig_excepthook = sys.excepthook
+
+            def hook(*exc_info):
+                self.failed = True
+                sys.__excepthook__(*exc_info)
+                self.quit()
+
+            sys.excepthook = hook  # PyGObject reports exceptions in callbacks through this
         win = next((w for w in self.get_windows() if isinstance(w, Window)), None)
         if not win:
             config, recovered = load_config()
@@ -99,17 +145,13 @@ class App(Adw.Application):
 
     def _run_smoke(self, win: Window) -> None:
         """Open every window once, then quit. Catches API that an older GTK does not have."""
-
-        def hook(*exc_info):
-            self.failed = True
-            sys.__excepthook__(*exc_info)
-
-        sys.excepthook = hook  # PyGObject reports exceptions in callbacks through this
         steps = ["preferences", "add-server", "shortcuts", "about", "next-tab", "reconnect"]
 
         def step():
             if steps:
-                win.lookup_action(steps.pop(0)).activate(None)
+                action = win.lookup_action(steps.pop(0))
+                if action:
+                    action.activate(None)
                 return GLib.SOURCE_CONTINUE
             self.quit()
             return GLib.SOURCE_REMOVE

@@ -14,11 +14,11 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import APP_ID, __version__
+from . import APP_ID, __version__, session
 from .config import Config, Host, load_state, save_config, save_state
 from .dialogs import ServerDialog
 from .host_view import HostView
-from .layout import HostState, tooltip
+from .layout import MIN_WIDTH, HostState, tooltip
 from .preferences import Preferences
 from .session import Session
 
@@ -105,8 +105,9 @@ class TabHover:
         tab = None
         if widget:
             widget.set_has_tooltip(False)  # libadwaita's own tooltip would repeat the title
-            page = widget.get_property("page")
-            tab = next((t for t in self.win.tab_list if t.page == page), None)
+            if widget.find_property("page"):
+                page = widget.get_property("page")
+                tab = next((t for t in self.win.tab_list if t.page == page), None)
         if not tab:
             self._hide_later()
             return
@@ -123,7 +124,11 @@ class TabHover:
 
     def _on_leave(self, _controller) -> None:
         # Out of the window altogether: gone at once. Still inside: linger briefly.
-        pointer = self.bar.get_display().get_default_seat().get_pointer()
+        seat = self.bar.get_display().get_default_seat()
+        pointer = seat.get_pointer() if seat else None
+        if not pointer:
+            self.hide()
+            return
         inside = any(
             surface and surface.get_device_position(pointer)[0]
             for surface in (self.win.get_surface(), self.popover.get_surface())
@@ -145,8 +150,14 @@ class TabHover:
     def hide(self) -> bool:
         self._cancel()
         self.tab = None
-        self.popover.popdown()
+        if self.popover.get_parent():
+            self.popover.popdown()
         return GLib.SOURCE_REMOVE
+
+    def destroy(self) -> None:
+        self.hide()
+        if self.popover.get_parent():
+            self.popover.unparent()
 
 
 class HostTab:
@@ -173,21 +184,29 @@ class HostTab:
 
     def is_fresh(self) -> bool:
         s = self.session
-        return s.state == "connected" and time.monotonic() - s.sample_time <= 3 * s.interval
+        return (
+            s is not None
+            and s.state == "connected"
+            and s.sample_time is not None
+            and time.monotonic() - s.sample_time <= 3 * s.interval
+        )
 
     def refresh(self) -> None:
-        s, now = self.session, time.monotonic()
+        s = self.session
+        if s is None:
+            return
+        now = time.monotonic()
         state = HostState(
             name=self.host.name if self.host else "Local",
             target=self.host.target if self.host else "this computer",
             interval=s.interval,
             state=s.state,
             sample=s.sample,
-            age=now - s.sample_time if s.sample_time else None,
+            age=now - s.sample_time if s.sample_time is not None else None,
             error=s.error,
             error_kind=s.error_kind,
             attempt=s.attempt,
-            retry_in=max(0, math.ceil(s.retry_at - now)) if s.retry_at else None,
+            retry_in=max(0, math.ceil(s.retry_at - now)) if s.retry_at is not None else None,
             cores_shown=self.win.config.cores_shown,
             expanded=self.key in self.win.expanded,
             local=self.host is None,
@@ -213,12 +232,22 @@ class Window(Adw.ApplicationWindow):
         self.config = config
         state = load_state()
 
-        def saved(key, default):
-            return state[key] if isinstance(state.get(key), int) else default
+        def saved(key: str, default: int, minimum: int = 0) -> int:
+            value = state.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                return max(value, minimum)
+            return default
 
-        self.expanded = {key for key in state.get("expanded", []) if isinstance(key, str)}
-        self.set_default_size(saved("width", 920), saved("height", 600))
-        HostView.size = self.get_default_size()  # until the first real allocation
+        raw_expanded = state.get("expanded", [])
+        self.expanded = (
+            {key for key in raw_expanded if isinstance(key, str)}
+            if isinstance(raw_expanded, list)
+            else set()
+        )
+        width = saved("width", 920, MIN_WIDTH)
+        height = saved("height", 600, 200)
+        self.set_default_size(width, height)
+        HostView.size = (float(width), float(height))  # until the first real allocation
         self.icons = {s: _status_icon(s) for s in ("connected", "connecting", "disconnected")}
 
         header = Adw.HeaderBar()
@@ -267,7 +296,7 @@ class Window(Adw.ApplicationWindow):
             "shortcuts": self._show_shortcuts,
             "about": self._show_about,
             "tab-edit": lambda: self.edit_host(self._menu_tab),
-            "tab-reconnect": lambda: self._menu_tab.session.reconnect(),
+            "tab-reconnect": self._reconnect_menu_tab,
             "tab-remove": lambda: self.confirm_remove(self._menu_tab),
             "next-tab": lambda: self._select(self._position() + 1),
             "prev-tab": lambda: self._select(self._position() - 1),
@@ -277,23 +306,22 @@ class Window(Adw.ApplicationWindow):
             action.connect("activate", lambda _action, _param, run=callback: run())
             self.add_action(action)
         goto = Gio.SimpleAction.new("goto-tab", GLib.VariantType.new("i"))
-        goto.connect("activate", lambda _a, n: n.get_int32() < len(self.tab_list)
-                     and self._select(n.get_int32()))  # fmt: skip
+        goto.connect("activate", self._on_goto_tab)
         self.add_action(goto)
 
         # Local is always the first tab; servers follow in config order. Every tab keeps
         # collecting while hidden, so switching shows current values at once.
         self.tab_list = [HostTab(self, None)] + [HostTab(self, host) for host in config.hosts]
         GLib.idle_add(self._mark_local_tab, bar)
-        self._select(min(saved("tab", 0), len(self.tab_list) - 1))
+        self._select(min(saved("tab", 0, 0), len(self.tab_list) - 1))
 
-        GLib.timeout_add_seconds(1, self._tick)
-        Adw.StyleManager.get_default().connect("notify::dark", self._redraw)
+        self._tick_source = GLib.timeout_add_seconds(1, self._tick)
+        self._style_handler = Adw.StyleManager.get_default().connect("notify::dark", self._redraw)
+        self.connect("notify::visible", self._on_visible)
         # Closing the window only hides it: the connections stay up and starting vramtop
         # again brings it back with current values. Quit (Ctrl+Q, the menu) ends the app.
         self.set_hide_on_close(True)
         self.connect("close-request", self._on_close_request)
-        app.connect("shutdown", lambda _app: [tab.session.stop() for tab in self.tab_list])
         if recovered:
             self.toasts.add_toast(
                 Adw.Toast(
@@ -315,12 +343,41 @@ class Window(Adw.ApplicationWindow):
         """Select a tab; stepping past either end wraps around."""
         self.tabs.set_selected_page(self.tab_list[position % len(self.tab_list)].page)
 
+    def _on_goto_tab(self, _action, param) -> None:
+        index = param.get_int32()
+        if 0 <= index < len(self.tab_list):
+            self._select(index)
+
+    def _reconnect_menu_tab(self) -> None:
+        if self._menu_tab and self._menu_tab in self.tab_list and self._menu_tab.session:
+            self._menu_tab.session.reconnect()
+
+    def _on_visible(self, *_args) -> None:
+        if self.get_visible():
+            for tab in self.tab_list:
+                tab.refresh()
+
     def _tick(self) -> bool:
         """Once a second: retry countdowns and "data Ns old" move without new samples."""
+        if not self.get_visible():
+            return GLib.SOURCE_CONTINUE
         for tab in self.tab_list:
             if not tab.is_fresh():
                 tab.refresh()
         return GLib.SOURCE_CONTINUE
+
+    def teardown(self) -> None:
+        """Release timers, signals, popover and collector sessions before shutdown."""
+        if self._tick_source:
+            GLib.source_remove(self._tick_source)
+            self._tick_source = 0
+        if self._style_handler:
+            Adw.StyleManager.get_default().disconnect(self._style_handler)
+            self._style_handler = 0
+        self.hover.destroy()
+        for tab in self.tab_list:
+            if tab.session:
+                tab.session.stop()
 
     def _redraw(self, *_args) -> None:
         for tab in self.tab_list:
@@ -328,8 +385,11 @@ class Window(Adw.ApplicationWindow):
 
     def _on_close_page(self, view, page) -> bool:
         # A tab only goes away when its server is removed, so its close button asks first.
-        view.close_page_finish(page, page == self._closing)
-        if page != self._closing:
+        confirmed = page == self._closing
+        if confirmed:
+            self._closing = None
+        view.close_page_finish(page, confirmed)
+        if not confirmed:
             self.confirm_remove(self._tab_of(page))
         return True
 
@@ -340,20 +400,21 @@ class Window(Adw.ApplicationWindow):
         """A tab was right-clicked (page is None when the menu closes again)."""
         if page:
             self._menu_tab = self._tab_of(page)
+            has_host = bool(self._menu_tab and self._menu_tab.host)
             for name in ("tab-edit", "tab-remove"):  # not for Local
-                self.lookup_action(name).set_enabled(bool(self._menu_tab.host))
+                self.lookup_action(name).set_enabled(has_host)
 
     def _mark_local_tab(self, bar: Adw.TabBar) -> bool:
         """Give Local's tab a CSS class: it cannot be removed, so it shows no close button.
 
-        ponytail: walks the tab bar's widgets, as libadwaita 1.1 has no per-page switch for
+        Caveat: walks the tab bar's widgets, as libadwaita 1.1 has no per-page switch for
         the close button. If a later version renames the "tab" node, Local merely shows a
         close button that does nothing.
         """
         todo = [bar]
         while todo:
             widget = todo.pop()
-            if widget.get_css_name() == "tab":
+            if widget.get_css_name() == "tab" and widget.find_property("page"):
                 if widget.get_property("page") == self.tab_list[0].page:
                     widget.add_css_class("local")
             child = widget.get_first_child()
@@ -372,7 +433,6 @@ class Window(Adw.ApplicationWindow):
     def _after_reorder(self) -> bool:
         """A tab was dragged: keep Local first and store the new server order."""
         self._reorder_queued = False
-        self._preferences: Preferences | None = None
         self.tabs.reorder_first(self.tab_list[0].page)
         self.tab_list.sort(key=lambda tab: self.tabs.get_page_position(tab.page))
         self._save_hosts()
@@ -385,14 +445,13 @@ class Window(Adw.ApplicationWindow):
 
     def save_state(self) -> None:
         width, height = self.get_default_size()
-        save_state(
-            {
-                "width": width,
-                "height": height,
-                "tab": self._position(),
-                "expanded": sorted(self.expanded),
-            }
-        )
+        if width <= 0 or height <= 0:
+            width, height = self.get_width(), self.get_height()
+        state: dict = {"tab": self._position(), "expanded": sorted(self.expanded)}
+        if width >= MIN_WIDTH and height >= 200:
+            state["width"] = width
+            state["height"] = height
+        save_state(state)
 
     # Servers. Changes apply at once; nothing needs a restart.
 
@@ -408,15 +467,28 @@ class Window(Adw.ApplicationWindow):
         self._save_hosts()
         self.tabs.set_selected_page(tab.page)
 
-    def edit_host(self, tab: HostTab, parent: Gtk.Window | None = None) -> None:
-        if tab.host:  # Local cannot be edited
+    def edit_host(self, tab: HostTab | None, parent: Gtk.Window | None = None) -> None:
+        if not tab or not tab.host:  # Local cannot be edited
+            return
 
-            def done(host: Host) -> None:
-                tab.host = host
-                self._save_hosts()
-                tab.restart()
+        def done(host: Host) -> None:
+            if tab not in self.tab_list or not tab.host:
+                return
+            old_target = tab.host.target
+            if old_target in self.expanded and old_target != host.target:
+                self.expanded.discard(old_target)
+                self.expanded.add(host.target)
+            tab.host = host
+            if old_target != host.target:
+                self._forget_if_unused(old_target)
+            self._save_hosts()
+            tab.restart()
 
-            ServerDialog(parent or self, tab.host, done).present()
+        ServerDialog(parent or self, tab.host, done).present()
+
+    def _forget_if_unused(self, target: str) -> None:
+        if session.broker and not any(t.host and t.host.target == target for t in self.tab_list):
+            session.broker.forget(target)
 
     def confirm_remove(self, tab: HostTab | None, parent: Gtk.Window | None = None) -> None:
         if not tab or not tab.host:  # Local cannot be removed
@@ -440,8 +512,14 @@ class Window(Adw.ApplicationWindow):
         dialog.present()
 
     def remove_host(self, tab: HostTab) -> None:
-        tab.session.stop()
+        if tab.session:
+            tab.session.stop()
+        old_target = tab.host.target if tab.host else None
         self.tab_list.remove(tab)
+        if old_target:
+            self._forget_if_unused(old_target)
+        if self._menu_tab is tab:
+            self._menu_tab = None
         self._save_hosts()
         if self.hover.tab is tab:
             self.hover.hide()

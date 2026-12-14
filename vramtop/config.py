@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import tempfile
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -46,50 +48,101 @@ def state_path() -> Path:
 def _write_atomic(path: Path, data: dict) -> None:
     """Write to a temporary file and rename, so an interrupted save never corrupts the file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "w") as file:
-        file.write(json.dumps(data, indent=2) + "\n")
-        file.flush()
-        os.fsync(file.fileno())  # on disk before the rename, so a power cut keeps one of the two
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(json.dumps(data, indent=2) + "\n")
+            file.flush()
+            os.fsync(file.fileno())  # on disk before the rename, so a power cut keeps one of two
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
 
 
 def _clamp(value, low: int, high: int) -> int:
+    if isinstance(value, bool):
+        raise TypeError("boolean is not a valid integer setting")
     return min(max(int(value), low), high)
 
 
+def validate_target(target: str) -> bool:
+    """SSH targets must be a single non-option token with no control characters."""
+    return (
+        bool(target)
+        and not target.startswith("-")
+        and not any(ch.isspace() or ord(ch) < 32 for ch in target)
+    )
+
+
 def _from_json(data: dict) -> Config:
+    if not isinstance(data, dict):
+        raise TypeError("config root must be an object")
     cfg = Config(
         interval_seconds=_clamp(data.get("interval_seconds", 1), 1, 10),
         cores_shown=_clamp(data.get("cores_shown", 16), 4, 256),
     )
-    for key, accels in data.get("shortcuts", {}).items():
+    shortcuts = data.get("shortcuts", {})
+    if not isinstance(shortcuts, dict):
+        raise TypeError("shortcuts must be an object")
+    for key, accels in shortcuts.items():
         if key in cfg.shortcuts and isinstance(accels, list):
             cfg.shortcuts[key] = [str(a) for a in accels]
-    for h in data.get("hosts", []):
-        port = h.get("port")
+    hosts = data.get("hosts", [])
+    if not isinstance(hosts, list):
+        raise TypeError("hosts must be a list")
+    for h in hosts:
+        if not isinstance(h, dict):
+            raise TypeError("host entry must be an object")
+        raw_target = h["target"]
+        if not isinstance(raw_target, str):
+            raise TypeError("host target must be a string")
+        target = raw_target.strip()
+        if not validate_target(target):
+            raise ValueError(f"invalid host target: {target!r}")
+        raw_port = h.get("port")
+        if raw_port is None or raw_port == "":
+            port = None
+        elif isinstance(raw_port, bool):
+            raise TypeError("port cannot be a boolean")
+        else:
+            port = int(raw_port)
+            if not (1 <= port <= 65535):
+                raise ValueError(f"port out of range: {port}")
+        raw_ident = h.get("identity_file")
+        if raw_ident is not None and not isinstance(raw_ident, str):
+            raise TypeError("identity_file must be a string")
+        raw_name = h.get("name")
+        name = str(raw_name).strip() if raw_name is not None else ""
         cfg.hosts.append(
             Host(
-                name=str(h.get("name") or h["target"]),
-                target=str(h["target"]),
-                port=int(port) if port else None,
-                identity_file=h.get("identity_file") or None,
+                name=name or target,
+                target=target,
+                port=port,
+                identity_file=raw_ident.strip() if raw_ident and raw_ident.strip() else None,
             )
         )
     return cfg
 
 
-def load_config() -> tuple[Config, bool]:
+def load_config(create: bool = True) -> tuple[Config, bool]:
     """Return (config, recovered). `recovered` means an unreadable file was moved to .bak."""
     path = config_path()
     if not path.exists():
         cfg = Config()
-        save_config(cfg)
+        if create:
+            save_config(cfg)
         return cfg, False
     try:
-        return _from_json(json.loads(path.read_text())), False
+        return _from_json(json.loads(path.read_text(encoding="utf-8"))), False
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        os.replace(path, path.with_name("config.json.bak"))
+        if not create:
+            return Config(), True
+        try:
+            os.replace(path, path.with_name("config.json.bak"))
+        except OSError:
+            pass
         cfg = Config()
         save_config(cfg)
         return cfg, True
@@ -112,11 +165,14 @@ def save_config(cfg: Config) -> None:
 def load_state() -> dict:
     """Window size, last tab and per-host core expansion. Losing it is harmless."""
     try:
-        state = json.loads(state_path().read_text())
+        state = json.loads(state_path().read_text(encoding="utf-8"))
         return state if isinstance(state, dict) else {}
     except (OSError, ValueError):
         return {}
 
 
 def save_state(state: dict) -> None:
-    _write_atomic(state_path(), state)
+    try:
+        _write_atomic(state_path(), state)
+    except OSError:
+        pass  # losing UI state is harmless and must never block closing or quitting

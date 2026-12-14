@@ -79,10 +79,13 @@ class HostView(Gtk.Overlay):
     def __init__(self, on_action):
         super().__init__()
         self.state: HostState | None = None
-        self._sync_queued = False
+        self._sync_source = 0
+        self._char_widths: dict[int, float] = {}
         self.area = Gtk.DrawingArea(hexpand=True, vexpand=True)
         self.area.set_draw_func(self._draw)
         self.area.connect("resize", self._on_resize)
+        self.area.connect("notify::scale-factor", lambda *_args: self._char_widths.clear())
+        self.connect("destroy", self._on_destroy)
         self.set_child(self.area)
         self.buttons: dict[str, Gtk.Button] = {}
         # Never shown; tells the layout how tall a button is. The real buttons cannot be
@@ -96,23 +99,33 @@ class HostView(Gtk.Overlay):
             self.add_overlay(button)
             self.buttons[action] = button
 
+    def _on_destroy(self, _widget) -> None:
+        if self._sync_source:
+            GLib.source_remove(self._sync_source)
+            self._sync_source = 0
+
     def update(self, state: HostState) -> None:
         self.state = state
         self._sync()
         self.area.queue_draw()
 
     def _char_w(self, font_px: int) -> float:
+        cached = self._char_widths.get(font_px)
+        if cached is not None:
+            return cached
         probe = self.area.create_pango_layout("0" * 20)
         probe.set_font_description(font(font_px))
-        return probe.get_size()[0] / Pango.SCALE / 20
+        width = probe.get_size()[0] / Pango.SCALE / 20
+        self._char_widths[font_px] = width
+        return width
 
     def _layout(self, width: float, height: float) -> Layout:
-        button_h = self._probe.measure(Gtk.Orientation.VERTICAL, -1)[0]
+        button_h = max(self._probe.measure(Gtk.Orientation.VERTICAL, -1)[0], 26)
         return layout(self.state, width, height, self._char_w, button_h)
 
     def _sync(self) -> bool:
         """Make the minimum size and the button positions follow the layout."""
-        self._sync_queued = False
+        self._sync_source = 0
         if self.state:
             lay = self._layout(*HostView.size)
             # The window cannot get smaller than this: CPU, MEM and GPU rows always fit.
@@ -128,10 +141,11 @@ class HostView(Gtk.Overlay):
         return GLib.SOURCE_REMOVE
 
     def _on_resize(self, _area, width: int, height: int) -> None:
-        HostView.size = (width, height)
-        if not self._sync_queued:  # widgets must not change during size allocation
-            self._sync_queued = True
-            GLib.idle_add(self._sync)
+        if width <= 0 or height <= 0:
+            return
+        HostView.size = (float(width), float(height))
+        if not self._sync_source:  # widgets must not change during size allocation
+            self._sync_source = GLib.idle_add(self._sync)
 
     def _draw(self, area, cr, width: int, height: int) -> None:
         dark = Adw.StyleManager.get_default().get_dark()  # follows the system theme

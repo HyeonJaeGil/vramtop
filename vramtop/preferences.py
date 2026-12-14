@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+
 import gi
 
 gi.require_version("Gtk", "4.0")
@@ -22,9 +24,7 @@ class Preferences(Adw.PreferencesWindow):
         general = Adw.PreferencesGroup(title="General")
         page.add(general)
         start = Gtk.Switch(active=autostart.is_enabled(), valign=Gtk.Align.CENTER)
-        start.connect(
-            "notify::active", lambda switch, _p: autostart.set_enabled(switch.get_active())
-        )
+        start.connect("notify::active", self._on_autostart_toggled)
         row = Adw.ActionRow(
             title="Start at login",
             subtitle="Open vramtop when you log in to Ubuntu",
@@ -54,7 +54,10 @@ class Preferences(Adw.PreferencesWindow):
 
         keys = Adw.PreferencesGroup(title="Keyboard shortcuts")
         page.add(keys)
-        for title, _action, accels in shortcuts(win.config)[:6]:
+        hidden = {"win.preferences", "win.shortcuts", "app.quit"}
+        for title, action, accels in shortcuts(win.config):
+            if action in hidden:
+                continue
             row = Adw.ActionRow(title=title)
             row.add_suffix(Gtk.ShortcutLabel(accelerator=" ".join(accels), valign=Gtk.Align.CENTER))
             keys.add(row)
@@ -66,6 +69,13 @@ class Preferences(Adw.PreferencesWindow):
         )
         note.add_css_class("dim-label")
         keys.add(note)
+
+    def _on_autostart_toggled(self, switch: Gtk.Switch, _param) -> None:
+        desired = switch.get_active()
+        try:
+            autostart.set_enabled(desired)
+        except OSError:
+            switch.set_active(not desired)
 
     def _number_row(self, title, subtitle, field, low, high, unit="") -> Adw.ActionRow:
         spin = Gtk.SpinButton.new_with_range(low, high, 1)
@@ -93,7 +103,10 @@ class Preferences(Adw.PreferencesWindow):
         self._server_rows = []
         for tab in self.win.tab_list[1:]:
             host = tab.host
-            row = Adw.ActionRow(title=host.name, subtitle=host.target)
+            if not host:
+                continue
+            # Adw.ActionRow parses title and subtitle as Pango markup on libadwaita 1.1+.
+            row = Adw.ActionRow(title=html.escape(host.name), subtitle=html.escape(host.target))
             row.add_css_class("server-target")
             for icon, tip, handler in (
                 ("document-edit-symbolic", f"Edit {host.name}", self._edit),

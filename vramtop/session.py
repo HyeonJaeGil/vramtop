@@ -5,12 +5,15 @@ from __future__ import annotations
 import os
 import signal
 import time
+from collections import deque
 from pathlib import Path
-
-from gi.repository import Gio, GLib
+from typing import TYPE_CHECKING
 
 from .config import Host
 from .parser import Sample, StreamParser
+
+if TYPE_CHECKING:
+    from gi.repository import Gio
 
 SCRIPT = Path(__file__).with_name("collector.sh").read_bytes()
 
@@ -18,12 +21,21 @@ SCRIPT = Path(__file__).with_name("collector.sh").read_bytes()
 # (the command line), ssh must never ask.
 broker = None
 
+MAX_STDERR_LINES = 200
+
 BATCH = ["-o", "BatchMode=yes"]
 SSH_OPTIONS = [
     "-T",
     "-o", "ConnectTimeout=10",
     "-o", "ServerAliveInterval=15",
     "-o", "ServerAliveCountMax=3",
+    # Monitoring connections must not bind user port forwards, forward X11/agent,
+    # run LocalCommand hooks, or collide with RemoteCommand in ~/.ssh/config.
+    "-o", "ClearAllForwardings=yes",
+    "-o", "ForwardX11=no",
+    "-o", "ForwardAgent=no",
+    "-o", "PermitLocalCommand=no",
+    "-o", "RemoteCommand=none",
 ]  # fmt: skip
 
 
@@ -44,7 +56,14 @@ def classify(stderr: str) -> str:
     text = stderr.lower()
     if "host key verification failed" in text or "host identification has changed" in text:
         return "hostkey"
-    if "permission denied" in text or "too many authentication failures" in text:
+    auth_markers = (
+        "permission denied",
+        "too many authentication failures",
+        "no more authentication methods",
+        "authentication failed",
+        "unprotected private key file",
+    )
+    if any(marker in text for marker in auth_markers):
         return "auth"
     return "network"
 
@@ -55,10 +74,11 @@ class Session:
     `on_change` is called on the GLib main loop whenever state, sample or error changes.
     """
 
-    def __init__(self, host: Host | None, interval: int, on_change):
+    def __init__(self, host: Host | None, interval: int, on_change, askpass_broker=None):
         self.host = host
         self.interval = interval
         self.on_change = on_change
+        self._broker = askpass_broker
         self.state = "connecting"  # connecting | connected | disconnected
         self.sample: Sample | None = None
         self.sample_time: float | None = None  # time.monotonic() of the last sample
@@ -69,14 +89,18 @@ class Session:
         self._proc: Gio.Subprocess | None = None
         self._cancel: Gio.Cancellable | None = None
         self._timer = 0
+        self._exit_timer = 0
         self._run = ""  # this attempt's id at the broker
+        self._active_broker = None
 
     def start(self) -> None:
+        from gi.repository import Gio, GLib
+
         self.stop()
         self.state = "connecting"
         self.retry_at = None
         self._parser = StreamParser()
-        self._stderr: list[str] = []
+        self._stderr: deque[str] = deque(maxlen=MAX_STDERR_LINES)
         self._noproc = False
         self._cancel = Gio.Cancellable()
         flags = (
@@ -85,9 +109,11 @@ class Session:
             | Gio.SubprocessFlags.STDERR_PIPE
         )
         launcher = Gio.SubprocessLauncher.new(flags)
-        asks = bool(self.host and broker)
+        active_broker = self._broker if self._broker is not None else broker
+        asks = bool(self.host and active_broker)
         if asks:
-            self._run, env = broker.begin(self.host.target, self.host.name)
+            self._active_broker = active_broker
+            self._run, env = active_broker.begin(self.host.target, self.host.name)
             for name, value in env.items():
                 launcher.setenv(name, value, True)
         try:
@@ -96,13 +122,17 @@ class Session:
             self._fail(e.message, "network")
             return
         self._proc = proc
+        stdin = proc.get_stdin_pipe()
         try:
             # About 2 kB: fits the pipe buffer, so this cannot block the main loop.
-            stdin = proc.get_stdin_pipe()
             stdin.write_all(f"interval={self.interval}\n".encode() + SCRIPT, None)
-            stdin.close(None)
         except GLib.Error:
             pass  # the process is already gone; _on_exit reports why
+        finally:
+            try:
+                stdin.close(None)
+            except GLib.Error:
+                pass
         self._read_lines(proc, proc.get_stdout_pipe(), self._on_stdout)
         self._read_lines(proc, proc.get_stderr_pipe(), self._stderr.append)
         proc.wait_async(None, self._on_exit)
@@ -110,14 +140,21 @@ class Session:
 
     def stop(self) -> None:
         """End the collector. With ssh gone, the remote loop ends on its next write."""
-        if self._timer:
-            GLib.source_remove(self._timer)
-            self._timer = 0
+        if self._timer or self._exit_timer:
+            from gi.repository import GLib
+
+            if self._timer:
+                GLib.source_remove(self._timer)
+                self._timer = 0
+            if self._exit_timer:
+                GLib.source_remove(self._exit_timer)
+                self._exit_timer = 0
         if self._cancel:
             self._cancel.cancel()
-        if self._run:
-            broker.end(self._run)
+        if self._run and self._active_broker:
+            self._active_broker.end(self._run)
             self._run = ""
+            self._active_broker = None
         if self._proc:
             self._proc.send_signal(signal.SIGTERM)
             self._proc = None
@@ -127,6 +164,8 @@ class Session:
         self.start()
 
     def _read_lines(self, proc, stream, handler) -> None:
+        from gi.repository import Gio, GLib
+
         data = Gio.DataInputStream.new(stream)
 
         def done(source, result):
@@ -142,7 +181,7 @@ class Session:
         data.read_line_async(GLib.PRIORITY_DEFAULT, self._cancel, done)
 
     def _on_stdout(self, line: str) -> None:
-        if line == "@@NOPROC":
+        if line.rstrip("\r\n") == "@@NOPROC":
             self._noproc = True
             return
         sample = self._parser.feed(line)
@@ -158,18 +197,26 @@ class Session:
             self.on_change()
 
     def _on_exit(self, proc, result) -> None:
+        from gi.repository import GLib
+
         try:
             proc.wait_finish(result)
         except GLib.Error:
             pass
+        if proc is not self._proc:
+            return
         # Lines may still be queued in the pipes. Waiting for end-of-file instead would hang
         # when an ssh ControlMaster child keeps stderr open, so give them a moment.
-        GLib.timeout_add(200, self._ended, proc)
+        self._exit_timer = GLib.timeout_add(200, self._ended, proc)
 
     def _ended(self, proc) -> bool:
+        from gi.repository import GLib
+
+        self._exit_timer = 0
         if proc is self._proc:
             self._proc = None
-            self._cancel.cancel()
+            if self._cancel:
+                self._cancel.cancel()
             lines = [line.strip() for line in self._stderr if line.strip()]
             if self._noproc:  # the collector said so itself; ssh printed nothing
                 self._fail("The server has no /proc/stat to read.", "noproc")
@@ -184,12 +231,15 @@ class Session:
         self.error = error
         self.error_kind = kind
         self.retry_at = None
-        if self._run:
-            broker.end(self._run)
+        if self._run and self._active_broker:
+            self._active_broker.end(self._run)
+            if kind == "auth" and self.host:
+                self._active_broker.forget(self.host.target)
             self._run = ""
-            if kind == "auth":
-                broker.forget(self.host.target)
+            self._active_broker = None
         if kind == "network":
+            from gi.repository import GLib
+
             # Back off 2 s, 4 s, ... up to 60 s. Authentication and host key failures are not
             # retried: repeating them can get the user banned by fail2ban.
             self.attempt += 1
@@ -199,6 +249,8 @@ class Session:
         self.on_change()
 
     def _retry(self) -> bool:
+        from gi.repository import GLib
+
         self._timer = 0
         self.start()
         return GLib.SOURCE_REMOVE

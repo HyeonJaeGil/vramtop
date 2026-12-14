@@ -18,26 +18,40 @@ import re
 import secrets
 import shutil
 import socket
+import sys
 import tempfile
+from collections import deque
 from dataclasses import dataclass, field
 
-HELPER = """#!/usr/bin/python3
-import json, os, socket, sys
-s = socket.socket(socket.AF_UNIX)
-s.connect(os.environ["VRAMTOP_ASKPASS_SOCK"])
-request = {
-    "run": os.environ.get("VRAMTOP_ASKPASS_RUN", ""),
-    "kind": os.environ.get("SSH_ASKPASS_PROMPT", ""),
-    "prompt": sys.argv[1] if len(sys.argv) > 1 else "",
-}
-s.sendall(json.dumps(request).encode() + b"\\n")
-data = b""
-while chunk := s.recv(4096):
-    data += chunk
+MAX_REQUEST_BYTES = 65_536
+
+HELPER_BODY = """import json, os, socket, sys
+
+try:
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.connect(os.environ["VRAMTOP_ASKPASS_SOCK"])
+        request = {
+            "run": os.environ.get("VRAMTOP_ASKPASS_RUN", ""),
+            "kind": os.environ.get("SSH_ASKPASS_PROMPT", ""),
+            "prompt": sys.argv[1] if len(sys.argv) > 1 else "",
+        }
+        sock.sendall(json.dumps(request).encode("utf-8") + b"\\n")
+        data = b""
+        while chunk := sock.recv(4096):
+            data += chunk
+except Exception:
+    sys.exit(1)
 if not data.startswith(b"+"):
     sys.exit(1)
-print(data[1:].decode())
+sys.stdout.write(data[1:].decode("utf-8", errors="replace") + "\\n")
 """
+
+
+def _helper_script() -> str:
+    python = sys.executable
+    if not python or any(ch.isspace() for ch in python):
+        python = "/usr/bin/python3"
+    return f"#!{python}\n{HELPER_BODY}"
 
 
 @dataclass
@@ -56,48 +70,82 @@ class Broker:
         self.prompt_user = prompt_user
         self._answers: dict[tuple[str, str], str] = {}  # (target, prompt) -> answer; memory only
         self._runs: dict[str, _Run] = {}
-        self._queue: list = []
+        self._queue: deque = deque()
         self._busy = False
         self._dir = ""
         self._socket: socket.socket | None = None
+        self._watch_id = 0
 
     # The socket and the helper program.
 
     def serve(self) -> None:
         from gi.repository import GLib
 
-        # mkdtemp makes the directory readable by this user only.
-        self._dir = tempfile.mkdtemp(prefix="vramtop-", dir=os.environ.get("XDG_RUNTIME_DIR"))
+        runtime_dir = os.environ.get("XDG_RUNTIME_DIR")
+        if not runtime_dir or not os.path.isdir(runtime_dir) or not os.access(runtime_dir, os.W_OK):
+            runtime_dir = None
+        # mkdtemp makes the directory readable by this user only (0700).
+        self._dir = tempfile.mkdtemp(prefix="vramtop-", dir=runtime_dir)
         helper = os.path.join(self._dir, "askpass")
-        with open(helper, "w") as file:
-            file.write(HELPER)
-        os.chmod(helper, 0o700)
+        fd = os.open(helper, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o700)
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            file.write(_helper_script())
+        sock_path = os.path.join(self._dir, "socket")
         self._socket = socket.socket(socket.AF_UNIX)
-        self._socket.bind(os.path.join(self._dir, "socket"))
+        self._socket.bind(sock_path)
+        os.chmod(sock_path, 0o600)
         self._socket.listen()
-        GLib.io_add_watch(self._socket.fileno(), GLib.IO_IN, self._on_connection)
+        self._watch_id = GLib.io_add_watch(self._socket.fileno(), GLib.IO_IN, self._on_connection)
 
     def close(self) -> None:
+        if self._watch_id:
+            from gi.repository import GLib
+
+            GLib.source_remove(self._watch_id)
+            self._watch_id = 0
+        while self._queue:
+            _run_id, _run, _key, reply = self._queue.popleft()
+            reply(None)
+        self._runs.clear()
+        self._answers.clear()
         if self._socket:
-            self._socket.close()
+            try:
+                self._socket.close()
+            except OSError:
+                pass
+            self._socket = None
+        if self._dir:
             shutil.rmtree(self._dir, ignore_errors=True)
+            self._dir = ""
 
     def _on_connection(self, *_args) -> bool:
-        conn, _address = self._socket.accept()
+        if not self._socket:
+            return False
+        try:
+            conn, _address = self._socket.accept()
+        except OSError:
+            return bool(self._socket)
         try:
             conn.settimeout(2)  # the helper sends its one line at once
-            request = json.loads(conn.makefile().readline())
-            run, kind, prompt = str(request["run"]), str(request["kind"]), str(request["prompt"])
+            with conn.makefile("r", encoding="utf-8", errors="replace") as stream:
+                raw = stream.readline(MAX_REQUEST_BYTES)
+            request = json.loads(raw)
+            if not isinstance(request, dict):
+                raise TypeError("request must be an object")
+            run = str(request["run"])
+            kind = str(request["kind"])
+            prompt = str(request["prompt"])
         except (OSError, ValueError, KeyError, TypeError):
             conn.close()
             return True  # keep watching the socket
 
         def reply(answer: str | None) -> None:
             try:
-                conn.sendall(b"-" if answer is None else b"+" + answer.encode())
+                conn.sendall(b"-" if answer is None else b"+" + answer.encode("utf-8"))
             except OSError:
                 pass  # ssh gave up waiting
-            conn.close()
+            finally:
+                conn.close()
 
         self.ask(run, prompt, kind, reply)
         return True
@@ -115,8 +163,16 @@ class Broker:
             "VRAMTOP_ASKPASS_RUN": run,
         }
 
-    def end(self, run: str) -> None:
-        self._runs.pop(run, None)
+    def end(self, run_id: str) -> None:
+        self._runs.pop(run_id, None)
+        if self._queue:
+            kept: deque = deque()
+            for item in self._queue:
+                if item[0] == run_id:
+                    item[3](None)
+                else:
+                    kept.append(item)
+            self._queue = kept
 
     def forget(self, target: str) -> None:
         """Authentication failed: what is remembered for this host is wrong."""
@@ -126,7 +182,7 @@ class Broker:
 
     def ask(self, run_id: str, prompt: str, kind: str, reply) -> None:
         run = self._runs.get(run_id)
-        if not run or kind == "confirm" or "yes/no" in prompt:
+        if not run or kind == "confirm" or "yes/no" in prompt.lower():
             reply(None)  # not ours, or a host key question
             return
         if kind == "none":  # a notice, not a question
@@ -139,20 +195,30 @@ class Broker:
             return
         # Asked twice in one attempt: the remembered answer was refused.
         self._answers.pop(key, None)
-        self._queue.append((run, key, reply))
+        self._queue.append((run_id, run, key, reply))
         self._next()
 
     def _next(self) -> None:
         """One prompt on screen at a time."""
-        if self._busy or not self._queue:
+        if self._busy:
+            return
+        while self._queue:
+            run_id, run, key, reply = self._queue.popleft()
+            if run_id in self._runs:
+                break
+            reply(None)
+        else:
             return
         self._busy = True
-        run, key, reply = self._queue.pop(0)
 
         def done(answer: str | None) -> None:
             self._busy = False
             # A verification code is good once, so only these two are worth remembering.
-            if answer is not None and re.search("password|passphrase", key[1], re.IGNORECASE):
+            if (
+                answer is not None
+                and run_id in self._runs
+                and re.search("password|passphrase", key[1], re.IGNORECASE)
+            ):
                 self._answers[key] = answer
                 run.answered.add(key[1])
             reply(answer)

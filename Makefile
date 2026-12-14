@@ -1,5 +1,5 @@
 # pyproject.toml is the only place the version is written down.
-VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' pyproject.toml)
+VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p; T; q' pyproject.toml)
 MAINTAINER := HyeonJaeGil <HyeonJaeGil@users.noreply.github.com>
 
 .PHONY: lint test deb deb-docker clean

@@ -1,3 +1,7 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "vramtop"
 version = "0.5.1"
@@ -5,6 +9,20 @@ description = "CPU, memory and NVIDIA GPU usage of this PC and SSH servers, in t
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
+
+[project.scripts]
+vramtop = "vramtop.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/HyeonJaeGil/vramtop"
+Repository = "https://github.com/HyeonJaeGil/vramtop"
+Issues = "https://github.com/HyeonJaeGil/vramtop/issues"
+
+[tool.setuptools.packages.find]
+include = ["vramtop*"]
+
+[tool.setuptools.package-data]
+vramtop = ["collector.sh", "style.css"]
 
 [tool.ruff]
 target-version = "py310"

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+
+MAX_BLOCK_LINES = 10_000
 
 
 @dataclass
@@ -44,9 +47,12 @@ class Sample:
 def _num(text: str, cast=int):
     """nvidia-smi prints "[N/A]" (and friends) for values a GPU does not report."""
     try:
-        return cast(float(text))
+        value = float(text)
     except ValueError:
         return None
+    if not math.isfinite(value):
+        return None
+    return cast(value)
 
 
 def parse_block(lines: list[str], prev: Sample | None = None) -> Sample:
@@ -116,6 +122,7 @@ class StreamParser:
         self._prev: Sample | None = None
 
     def feed(self, line: str) -> Sample | None:
+        line = line.rstrip("\r\n")
         if line.startswith("@@BEGIN"):
             self._block = []
         elif self._block is not None:
@@ -123,5 +130,8 @@ class StreamParser:
                 self._prev = parse_block(self._block, self._prev)
                 self._block = None
                 return self._prev
+            if len(self._block) >= MAX_BLOCK_LINES:
+                self._block = None
+                return None
             self._block.append(line)
         return None

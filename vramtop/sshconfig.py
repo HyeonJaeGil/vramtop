@@ -22,11 +22,17 @@ def host_aliases(files: list[Path] | None = None) -> list[tuple[str, str]]:
         return f"~/{path.relative_to(home)}" if path.is_relative_to(home) else str(path)
 
     def read(path: Path, base: Path) -> None:
-        if path in seen or not path.is_file():
-            return
-        seen.add(path)
         try:
-            text = path.read_text(errors="replace")
+            if not path.is_file():
+                return
+            real = path.resolve()
+        except OSError:
+            return
+        if real in seen:
+            return
+        seen.add(real)
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             return
         for line in text.splitlines():
@@ -49,7 +55,7 @@ def host_aliases(files: list[Path] | None = None) -> list[tuple[str, str]]:
                     for name in sorted(glob.glob(str(full if full.is_absolute() else base / full))):
                         read(Path(name), base)
 
-    for path in files or default_files(home):
+    for path in default_files(home) if files is None else files:
         read(path, path.parent)
     return list(found.items())
 

@@ -79,3 +79,24 @@ def test_garbage_inside_a_block_is_skipped():
     (s,) = [s for s in map(parser.feed, lines) if s]
     assert s.raw_cpu == [(2, 10)]
     assert s.gpus == []
+
+
+def test_non_finite_values_and_crlf_are_handled():
+    parser = StreamParser()
+    lines = [
+        "@@BEGIN\r",
+        "@@GPU\r",
+        "0, GPU-1, NVIDIA RTX, nan, 100, 1000, inf, nan\r",
+        "@@END\r",
+    ]
+    (s,) = [s for s in map(parser.feed, lines) if s]
+    assert len(s.gpus) == 1
+    assert (s.gpus[0].util, s.gpus[0].temp, s.gpus[0].power) == (None, None, None)
+
+
+def test_oversized_block_is_dropped():
+    parser = StreamParser()
+    parser.feed("@@BEGIN")
+    for _ in range(10_005):
+        assert parser.feed("noise") is None
+    assert parser.feed("@@END") is None

@@ -29,6 +29,6 @@ def set_enabled(enabled: bool) -> None:
     path = _path()
     if enabled:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(ENTRY)
+        path.write_text(ENTRY, encoding="utf-8")
     else:
         path.unlink(missing_ok=True)

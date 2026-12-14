@@ -31,3 +31,15 @@ def test_default_files_cover_the_usual_directories(tmp_path):
 
 def test_missing_file_is_not_an_error():
     assert host_aliases([FIXTURES / "does-not-exist"]) == []
+
+
+def test_empty_file_list_does_not_fall_back_to_defaults():
+    assert host_aliases([]) == []
+
+
+def test_symlink_include_cycle_does_not_recurse(tmp_path):
+    first = tmp_path / "a.conf"
+    second = tmp_path / "b.conf"
+    first.write_text("Include b.conf\nHost alpha\n", encoding="utf-8")
+    second.symlink_to(first)
+    assert [name for name, _ in host_aliases([first])] == ["alpha"]

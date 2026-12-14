@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import signal
 import sys
 
 from . import __version__
@@ -12,23 +13,29 @@ from . import __version__
 
 def dump(host_name: str | None) -> int:
     """Print one sample as JSON: the whole collection path, without a window."""
-    from gi.repository import GLib
-
-    from .config import Host, load_config
-    from .session import Session
+    from .config import Host, load_config, validate_target
 
     host = None
     if host_name:
-        hosts = load_config()[0].hosts
+        hosts = load_config(create=False)[0].hosts
         # A name that is not configured is tried as an SSH target, like `ssh NAME`.
-        host = next((h for h in hosts if h.name == host_name), Host(host_name, host_name))
+        host = next((h for h in hosts if h.name == host_name), None)
+        if host is None:
+            if not validate_target(host_name):
+                print(f"vramtop: invalid host target: {host_name!r}", file=sys.stderr)
+                return 2
+            host = Host(host_name, host_name)
+
+    from gi.repository import GLib
+
+    from .session import Session
 
     loop = GLib.MainLoop()
     status = 0
 
     def changed():
         nonlocal status
-        if session.state == "connected" and session.sample.cpu is not None:
+        if session.state == "connected" and session.sample and session.sample.cpu is not None:
             # CPU usage needs two samples, so the first one is skipped.
             data = dataclasses.asdict(session.sample)
             del data["raw_cpu"]
@@ -40,10 +47,24 @@ def dump(host_name: str | None) -> int:
             return
         loop.quit()
 
+    def on_signal(signum: int) -> bool:
+        nonlocal status
+        status = 128 + signum
+        loop.quit()
+        return GLib.SOURCE_CONTINUE
+
+    signal_sources = [
+        GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, num, on_signal, num)
+        for num in (signal.SIGINT, signal.SIGTERM)
+    ]
     session = Session(host, 1, changed)
-    session.start()
-    loop.run()
-    session.stop()
+    try:
+        session.start()
+        loop.run()
+    finally:
+        session.stop()
+        for source in signal_sources:
+            GLib.source_remove(source)
     return status
 
 

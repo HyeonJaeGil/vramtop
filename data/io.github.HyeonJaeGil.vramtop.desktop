@@ -10,3 +10,4 @@ Terminal=false
 Categories=System;Monitor;GTK;
 Keywords=gpu;vram;nvidia;cpu;memory;ssh;htop;monitor;
 StartupNotify=true
+StartupWMClass=io.github.HyeonJaeGil.vramtop

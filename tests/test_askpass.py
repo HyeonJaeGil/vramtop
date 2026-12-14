@@ -69,3 +69,45 @@ def test_cancel_is_passed_on_and_not_remembered():
         run, _ = broker.begin("gpu-box", "GPU box")
         broker.ask(run, PASSWORD, "", replies.append)
     assert replies == [None, "secret"]
+
+
+def test_host_key_check_is_case_insensitive_and_notice_returns_empty():
+    broker, shown, replies = make([])
+    run, _ = broker.begin("gpu-box", "GPU box")
+    broker.ask(run, "Continue connecting (Yes/No)? ", "", replies.append)
+    broker.ask(run, "Banner message", "none", replies.append)
+    assert replies == [None, ""]
+    assert shown == []
+
+
+def test_ending_run_drops_queued_prompt_and_skips_caching():
+    pending = []
+    replies_a, replies_b = [], []
+
+    def prompt_user(name, prompt, done):
+        pending.append((name, prompt, done))
+
+    broker = Broker(prompt_user)
+    run_a, _ = broker.begin("host-a", "Host A")
+    run_b, _ = broker.begin("host-b", "Host B")
+    broker.ask(run_a, PASSWORD, "", replies_a.append)
+    broker.ask(run_b, PASSWORD, "", replies_b.append)
+    assert len(pending) == 1  # Host B is queued while Host A is shown
+
+    # Host B times out before its dialog is ever shown.
+    broker.end(run_b)
+    assert replies_b == [None]
+
+    # Host A also ends before the user finishes typing: must not cache the answer.
+    broker.end(run_a)
+    pending[0][2]("secret")
+    assert replies_a == ["secret"]
+    assert len(pending) == 1  # Host B was never shown
+
+    # Next attempt on Host A asks again because the cancelled run's answer was not cached.
+    run_a2, _ = broker.begin("host-a", "Host A")
+    broker.ask(run_a2, PASSWORD, "", replies_a.append)
+    assert len(pending) == 2
+
+    broker.close()
+    broker.close()  # idempotent

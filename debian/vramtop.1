@@ -16,8 +16,18 @@ processes that use GPU memory.
 .PP
 Servers are reached with the system
 .BR ssh (1)
-command and need nothing installed. Only key or agent authentication is
-supported.
+command and need nothing installed. Key,
+.BR ssh\-agent (1),
+password, key passphrase and verification code authentication are supported;
+passwords and passphrases are kept in memory until the application quits and
+are never written to disk. Host key prompts are refused.
+.PP
+Closing the window hides it and keeps connections running in the background.
+Launch
+.B vramtop
+again to show the window, or press
+.B Ctrl+Q
+to quit.
 .SH OPTIONS
 .TP
 .B \-\-dump

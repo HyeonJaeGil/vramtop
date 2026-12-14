@@ -8,8 +8,18 @@
 
 [ -r /proc/stat ] || { echo "@@NOPROC"; exit 0; }
 
+LC_NUMERIC=C
+export LC_NUMERIC
+unset COLUMNS
+
+sleep_pid=
+trap '[ -n "$sleep_pid" ] && kill "$sleep_pid" 2>/dev/null; exit 0' INT TERM HUP
+
 smi=
 command -v nvidia-smi >/dev/null 2>&1 && smi=1
+
+ps_wide=
+ps -ww -o pid= -p $$ >/dev/null 2>&1 && ps_wide=-ww
 
 while :; do
     # When ssh goes away stdout is closed. Leave then, even if SIGPIPE is
@@ -35,12 +45,20 @@ while :; do
         nvidia-smi --query-compute-apps=gpu_uuid,pid,used_memory \
             --format=csv,noheader,nounits </dev/null 2>/dev/null |
             while IFS=', ' read -r uuid pid mem; do
-                ps -o user=,etime=,args= -p "$pid" 2>/dev/null | {
+                case $pid in '' | *[!0-9]*) continue ;; esac
+                # shellcheck disable=SC2086
+                ps $ps_wide -o user=,etime=,args= -p "$pid" 2>/dev/null | {
+                    user=
+                    etime=
+                    args=
                     read -r user etime args
                     printf '%s, %s, %s, %s, %s, %s\n' "$uuid" "$pid" "$mem" "$user" "$etime" "$args"
                 }
             done
     fi
-    echo "@@END"
-    sleep "${interval:-2}"
+    echo "@@END" || exit 0
+    sleep "${interval:-2}" &
+    sleep_pid=$!
+    wait "$sleep_pid" 2>/dev/null
+    sleep_pid=
 done

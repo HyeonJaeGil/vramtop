@@ -11,7 +11,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, Gtk
 
-from .config import Host
+from .config import Host, validate_target
 from .session import Session
 from .sshconfig import host_aliases
 
@@ -114,7 +114,7 @@ class ServerDialog(Adw.Window):
             )
         )
         self.add_controller(escape)
-        self.connect("close-request", lambda _window: self._stop_probe())
+        self.connect("close-request", self._on_close_request)
         self._on_target_changed(self.target)
         self.set_focus(self.target)
 
@@ -187,10 +187,16 @@ class ServerDialog(Adw.Window):
             self._chooser.set_current_folder(Gio.File.new_for_path(ssh_dir))
 
         def chosen(chooser, response):
+            self._chooser = None
             if response == Gtk.ResponseType.ACCEPT:
-                path = chooser.get_file().get_path()
-                home = os.path.expanduser("~")
-                self.key.set_text("~" + path[len(home) :] if path.startswith(home + "/") else path)
+                file = chooser.get_file()
+                path = file.get_path() if file else None
+                if path:
+                    home = os.path.expanduser("~")
+                    if home != "/" and path.startswith(home + "/"):
+                        path = "~" + path[len(home) :]
+                    self.key.set_text(path)
+            chooser.destroy()
 
         self._chooser.connect("response", chosen)
         self._chooser.show()
@@ -201,9 +207,9 @@ class ServerDialog(Adw.Window):
         port = self.port.get_text().strip()
         problem = ""
         # The target becomes an ssh argument: it must be one word and not look like an option.
-        if not target or target.startswith("-") or len(target.split()) != 1:
+        if not validate_target(target):
             problem = "SSH target must be a Host alias or user@host."
-        elif port and not (port.isdigit() and 0 < int(port) < 65536):
+        elif port and not (port.isascii() and port.isdigit() and 0 < int(port) < 65536):
             problem = "Port must be a number from 1 to 65535."
         if problem:
             self._show_result(problem, "error")
@@ -219,6 +225,10 @@ class ServerDialog(Adw.Window):
         self.result.set_css_classes([css_class])
         self.result.set_text(text)
 
+    def _on_close_request(self, _window) -> bool:
+        self._stop_probe()
+        return False
+
     def _stop_probe(self) -> None:
         if self._probe:
             self._probe.stop()
@@ -232,25 +242,30 @@ class ServerDialog(Adw.Window):
         self._stop_probe()
         self._show_result("Connecting…")
         started = time.monotonic()
+        probe: Session | None = None
 
         def changed():
-            probe = self._probe
+            if probe is None or probe is not self._probe:
+                return
             if probe.state == "connecting":
                 return
-            if probe.state == "connected":
+            if probe.state == "connected" and probe.sample is not None:
                 count = len(probe.sample.gpus or [])
-                gpus = f"{count} NVIDIA GPU{'s' * (count > 1)} found" if count else "no NVIDIA GPU"
+                suffix = "s" if count != 1 else ""
+                gpus = f"{count} NVIDIA GPU{suffix} found" if count else "no NVIDIA GPU"
                 seconds = time.monotonic() - started
                 self._show_result(f"✓ Connected · {gpus} · {seconds:.1f}s", "success")
             else:
                 self._show_result(probe.error, "error")
             self._stop_probe()
 
-        self._probe = Session(host, 2, changed)
-        self._probe.start()
+        probe = Session(host, 2, changed)
+        self._probe = probe
+        probe.start()
 
     def _on_confirm(self, _button) -> None:
         host = self._host()
         if host:
+            self._stop_probe()
             self.close()
             self.on_done(host)

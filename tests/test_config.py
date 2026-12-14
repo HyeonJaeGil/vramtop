@@ -42,20 +42,51 @@ def test_out_of_range_values_are_clamped():
     assert (cfg.interval_seconds, cfg.cores_shown) == (10, 4)
 
 
-@pytest.mark.parametrize("text", ["{ not json", "[1, 2]", '{"hosts": [{"name": "no target"}]}'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "{ not json",
+        "[1, 2]",
+        '{"hosts": [{"name": "no target"}]}',
+        '{"hosts": [{"target": "-oProxyCommand=bad"}]}',
+        '{"hosts": [{"target": "has space"}]}',
+        '{"hosts": [{"target": "gpu-box", "port": 70000}]}',
+        '{"hosts": [{"target": "gpu-box", "port": true}]}',
+        '{"interval_seconds": true}',
+    ],
+)
 def test_unreadable_file_is_kept_as_bak(text):
     path = config.config_path()
     path.parent.mkdir(parents=True)
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8")
     cfg, recovered = config.load_config()
     assert (cfg, recovered) == (Config(), True)
-    assert path.with_name("config.json.bak").read_text() == text
-    assert json.loads(path.read_text())["hosts"] == []
+    assert path.with_name("config.json.bak").read_text(encoding="utf-8") == text
+    assert json.loads(path.read_text(encoding="utf-8"))["hosts"] == []
+
+
+def test_load_config_without_create_does_not_touch_disk():
+    cfg, recovered = config.load_config(create=False)
+    assert (cfg, recovered) == (Config(), False)
+    assert not config.config_path().exists()
+
+    config.config_path().parent.mkdir(parents=True)
+    config.config_path().write_text("{ broken", encoding="utf-8")
+    cfg, recovered = config.load_config(create=False)
+    assert (cfg, recovered) == (Config(), True)
+    assert not config.config_path().with_name("config.json.bak").exists()
+    assert config.config_path().read_text(encoding="utf-8") == "{ broken"
+
+
+def test_utf8_host_name_round_trip():
+    cfg = Config(hosts=[Host("연구실 GPU & Dev", "lab-gpu")])
+    config.save_config(cfg)
+    assert config.load_config() == (cfg, False)
 
 
 def test_state_round_trip_and_garbage():
     assert config.load_state() == {}
     config.save_state({"width": 800, "expanded": ["gpu-box"]})
     assert config.load_state() == {"width": 800, "expanded": ["gpu-box"]}
-    config.state_path().write_text("garbage")
+    config.state_path().write_text("garbage", encoding="utf-8")
     assert config.load_state() == {}

@@ -229,3 +229,10 @@ def test_tooltip():
         "<tt>storage  disconnected · last data 4 min ago\nssh: &lt;timed out&gt;</tt>"
     )
     assert "–" in tooltip(host(Sample(mem_total_kb=1, cores=[0.0])))
+
+
+def test_available_memory_above_total_clamps_to_zero():
+    s = Sample(mem_total_kb=1048576, mem_available_kb=2097152, cores=[0.0])
+    lay = layout(host(s), 920, 600, char_w)
+    assert "0.0G/1.0G" in texts(lay)
+    assert "0.0G/1.0G" in tooltip(host(s))
