@@ -21,7 +21,7 @@ Download the `.deb` from [Releases](https://github.com/HyeonJaeGil/vramtop/relea
 and install it:
 
 ```sh
-sudo apt install ./vramtop_0.5.0_all.deb
+sudo apt install ./vramtop_0.5.1_all.deb
 ```
 
 Open vramtop and click `+` to add a server. `Host` aliases from your SSH

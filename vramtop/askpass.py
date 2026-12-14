@@ -6,7 +6,8 @@ over a Unix socket and prints the reply. Passwords and passphrases are kept in m
 the app quits, so a reconnect does not ask again. Nothing is written to disk.
 
 Host key questions are always refused: vramtop never accepts a host key for the user.
-No GTK imports here; the app supplies the function that shows the prompt.
+The app supplies the function that shows the prompt. GLib is imported only to serve the
+socket, so the answering logic can be tested without it.
 """
 
 from __future__ import annotations
@@ -19,8 +20,6 @@ import shutil
 import socket
 import tempfile
 from dataclasses import dataclass, field
-
-from gi.repository import GLib
 
 HELPER = """#!/usr/bin/python3
 import json, os, socket, sys
@@ -65,6 +64,8 @@ class Broker:
     # The socket and the helper program.
 
     def serve(self) -> None:
+        from gi.repository import GLib
+
         # mkdtemp makes the directory readable by this user only.
         self._dir = tempfile.mkdtemp(prefix="vramtop-", dir=os.environ.get("XDG_RUNTIME_DIR"))
         helper = os.path.join(self._dir, "askpass")
@@ -89,7 +90,7 @@ class Broker:
             run, kind, prompt = str(request["run"]), str(request["kind"]), str(request["prompt"])
         except (OSError, ValueError, KeyError, TypeError):
             conn.close()
-            return GLib.SOURCE_CONTINUE
+            return True  # keep watching the socket
 
         def reply(answer: str | None) -> None:
             try:
@@ -99,7 +100,7 @@ class Broker:
             conn.close()
 
         self.ask(run, prompt, kind, reply)
-        return GLib.SOURCE_CONTINUE
+        return True
 
     # Connection attempts.
 
