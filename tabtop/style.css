@@ -1,0 +1,20 @@
+/* Real buttons that sit inside the monospace host screen. */
+.host-button {
+  font-family: monospace;
+  font-size: 13px;
+  min-height: 0;
+  padding: 2px 10px;
+  border-radius: 0;
+}
+
+/* Tabs are not closed from the tab bar: servers are removed in Preferences.
+   libadwaita 1.1 has no API to hide the close button. */
+tabbar tab .tab-close-button {
+  opacity: 0;
+}
+
+/* SSH targets are monospace: the entry in the dialog, the subtitle in Preferences. */
+entry.server-target,
+row.server-target .subtitle {
+  font-family: monospace;
+}
