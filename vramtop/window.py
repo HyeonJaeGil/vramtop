@@ -72,7 +72,7 @@ class TabHover:
     lingers for a moment when the pointer drifts off the tab bar.
     """
 
-    LINGER_MS = 400
+    LINGER_MS = 100
 
     def __init__(self, win: Window, bar: Adw.TabBar):
         self.win = win
@@ -233,6 +233,7 @@ class Window(Adw.ApplicationWindow):
         menu.append("Preferences", "win.preferences")
         menu.append("Keyboard Shortcuts", "win.shortcuts")
         menu.append("About vramtop", "win.about")
+        menu.append("Quit", "app.quit")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
 
         self.tabs = Adw.TabView(vexpand=True)
@@ -277,6 +278,9 @@ class Window(Adw.ApplicationWindow):
 
         GLib.timeout_add_seconds(1, self._tick)
         Adw.StyleManager.get_default().connect("notify::dark", self._redraw)
+        # Closing the window only hides it: the connections stay up and starting vramtop
+        # again brings it back with current values. Quit (Ctrl+Q, the menu) ends the app.
+        self.set_hide_on_close(True)
         self.connect("close-request", self._on_close_request)
         app.connect("shutdown", lambda _app: [tab.session.stop() for tab in self.tab_list])
         if recovered:
@@ -333,6 +337,11 @@ class Window(Adw.ApplicationWindow):
         return GLib.SOURCE_REMOVE
 
     def _on_close_request(self, _window) -> bool:
+        self.hover.hide()
+        self.save_state()
+        return False
+
+    def save_state(self) -> None:
         width, height = self.get_default_size()
         save_state(
             {
@@ -342,7 +351,6 @@ class Window(Adw.ApplicationWindow):
                 "expanded": sorted(self.expanded),
             }
         )
-        return False
 
     # Servers. Changes apply at once; nothing needs a restart.
 

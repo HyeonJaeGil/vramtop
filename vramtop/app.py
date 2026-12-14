@@ -34,12 +34,17 @@ class App(Adw.Application):
         )
         Gtk.Window.set_default_icon_name(APP_ID)
         quit_action = Gio.SimpleAction.new("quit", None)
-        # Closing the windows (instead of quitting outright) lets the main one save its state.
-        quit_action.connect("activate", lambda *_args: [w.close() for w in self.get_windows()])
+        quit_action.connect("activate", self._on_quit)
         self.add_action(quit_action)
         # Logging out or `kill` ends the app with a signal: close properly then too.
         for number in (signal.SIGTERM, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self._on_signal)
+
+    def _on_quit(self, *_args) -> None:
+        for window in self.get_windows():
+            if isinstance(window, Window):
+                window.save_state()
+        self.quit()
 
     def _on_signal(self) -> bool:
         self.activate_action("quit", None)
