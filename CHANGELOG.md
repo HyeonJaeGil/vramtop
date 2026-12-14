@@ -1,0 +1,29 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.0] - 2026-12-14
+
+### Added
+
+- A Local tab and one tab per SSH server, all updating in the background.
+- CPU usage in total and per core, memory, and per NVIDIA GPU the memory, utilisation,
+  temperature and power draw.
+- A list of the processes using GPU memory, in a fixed order so rows do not jump.
+- Hosts with many cores fold to the first 16, with a Show all button.
+- The window shrinks down to 360 px wide by hiding the less important columns; CPU,
+  memory and GPU rows always stay visible.
+- Tab tooltips with a summary of the server's CPU, memory and GPUs.
+- Connection state on every tab, and a connection problem screen with automatic
+  reconnection for network errors.
+- Add, edit and remove servers without restarting, with suggestions from the SSH
+  configuration and a Test Connection button.
+- Keyboard shortcuts for switching tabs, adding and editing servers and reconnecting.
+- Preferences: start at login, refresh interval and the number of cores shown.
+- The window size, the last tab and expanded core lists are remembered.
+- `tabtop --dump` prints a sample as JSON.
+- A `.deb` package for Ubuntu 22.04 and later.
+
+[0.1.0]: https://github.com/HyeonJaeGil/tabtop/releases/tag/v0.1.0
