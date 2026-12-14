@@ -1,0 +1,205 @@
+"""Add Server / Edit Server dialog."""
+
+from __future__ import annotations
+
+import os
+import time
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, Gtk
+
+from .config import Host
+from .session import Session
+from .sshconfig import host_aliases
+
+
+class ServerDialog(Adw.Window):
+    """Asks for one server. `on_done(host)` is called when the user confirms."""
+
+    def __init__(self, parent: Gtk.Window, host: Host | None, on_done):
+        super().__init__(
+            transient_for=parent,
+            modal=True,
+            title="Edit Server" if host else "Add Server",
+            default_width=600,
+        )
+        self.on_done = on_done
+        self._probe: Session | None = None
+
+        header = Adw.HeaderBar(show_start_title_buttons=False, show_end_title_buttons=False)
+        cancel = Gtk.Button(label="Cancel")
+        cancel.connect("clicked", lambda _button: self.close())
+        header.pack_start(cancel)
+        self.confirm = Gtk.Button(label="Save" if host else "Add")
+        self.confirm.add_css_class("suggested-action")
+        self.confirm.connect("clicked", self._on_confirm)
+        header.pack_end(self.confirm)
+        self.set_default_widget(self.confirm)
+
+        self.name = Gtk.Entry(text=host.name if host else "")
+        self.target = Gtk.Entry(text=host.target if host else "")
+        self.target.add_css_class("server-target")
+        self.target.set_completion(self._alias_completion())
+        self.target.connect("changed", self._on_target_changed)
+        self.port = Gtk.Entry(
+            text=str(host.port) if host and host.port else "",
+            placeholder_text="22 (default)",
+            input_purpose=Gtk.InputPurpose.DIGITS,
+        )
+        self.key = Gtk.Entry(
+            text=(host.identity_file or "") if host else "",
+            placeholder_text="Use ssh defaults",
+        )
+        browse = Gtk.Button(label="Browse…", valign=Gtk.Align.CENTER)
+        browse.connect("clicked", self._on_browse)
+
+        group = Adw.PreferencesGroup()
+        rows = [
+            ("Name", "", self.name, None),
+            ("SSH target", "Host alias from your SSH config, or user@host", self.target, None),
+            ("Port", "", self.port, None),
+            ("Key file", "", self.key, browse),
+        ]
+        for title, subtitle, entry, extra in rows:
+            entry.set_valign(Gtk.Align.CENTER)
+            entry.set_hexpand(True)
+            entry.set_size_request(230, -1)
+            entry.set_activates_default(True)
+            # Tab moves from field to field, not through the rows around them.
+            row = Adw.ActionRow(title=title, subtitle=subtitle, focusable=False)
+            row.add_suffix(entry)
+            if extra:
+                row.add_suffix(extra)
+            group.add(row)
+
+        test = Gtk.Button(label="Test Connection")
+        test.connect("clicked", self._on_test)
+        self.result = Gtk.Label(xalign=0, wrap=True, hexpand=True, selectable=True)
+        test_row = Gtk.Box(spacing=12)
+        test_row.append(test)
+        test_row.append(self.result)
+
+        note = Gtk.Label(
+            label="Password login is not supported. `ssh <target>` must work in a terminal "
+            "without asking for a password.",
+            xalign=0,
+            wrap=True,
+        )
+        note.add_css_class("dim-label")
+
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
+        for side in ("top", "bottom", "start", "end"):
+            getattr(body, f"set_margin_{side}")(18)
+        for child in (group, test_row, note):
+            body.append(child)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(header)
+        box.append(body)
+        self.set_content(box)
+
+        escape = Gtk.ShortcutController()
+        escape.add_shortcut(
+            Gtk.Shortcut.new(
+                Gtk.ShortcutTrigger.parse_string("Escape"),
+                Gtk.CallbackAction.new(lambda *_args: self.close() or True),
+            )
+        )
+        self.add_controller(escape)
+        self.connect("close-request", lambda _window: self._stop_probe())
+        self._on_target_changed(self.target)
+        self.set_focus(self.target)
+
+    def _alias_completion(self) -> Gtk.EntryCompletion:
+        """Suggest Host aliases from the SSH config, with the file each one comes from."""
+        store = Gtk.ListStore(str, str)
+        for alias, path in host_aliases():
+            store.append([alias, path])
+        completion = Gtk.EntryCompletion(model=store, minimum_key_length=0)
+        completion.set_text_column(0)
+        source = Gtk.CellRendererText(xalign=1, foreground="#888888", scale=0.9)
+        completion.pack_end(source, True)
+        completion.add_attribute(source, "text", 1)
+        return completion
+
+    def _on_target_changed(self, entry: Gtk.Entry) -> None:
+        self.confirm.set_sensitive(bool(entry.get_text().strip()))
+
+    def _on_browse(self, _button) -> None:
+        self._chooser = Gtk.FileChooserNative.new(
+            "Select Key File", self, Gtk.FileChooserAction.OPEN, "Select", "Cancel"
+        )
+        ssh_dir = os.path.expanduser("~/.ssh")
+        if os.path.isdir(ssh_dir):
+            self._chooser.set_current_folder(Gio.File.new_for_path(ssh_dir))
+
+        def chosen(chooser, response):
+            if response == Gtk.ResponseType.ACCEPT:
+                path = chooser.get_file().get_path()
+                home = os.path.expanduser("~")
+                self.key.set_text("~" + path[len(home) :] if path.startswith(home + "/") else path)
+
+        self._chooser.connect("response", chosen)
+        self._chooser.show()
+
+    def _host(self) -> Host | None:
+        """The host as entered, or None (with the reason shown) if it cannot be used."""
+        target = self.target.get_text().strip()
+        port = self.port.get_text().strip()
+        problem = ""
+        # The target becomes an ssh argument: it must be one word and not look like an option.
+        if not target or target.startswith("-") or len(target.split()) != 1:
+            problem = "SSH target must be a Host alias or user@host."
+        elif port and not (port.isdigit() and 0 < int(port) < 65536):
+            problem = "Port must be a number from 1 to 65535."
+        if problem:
+            self._show_result(problem, "error")
+            return None
+        return Host(
+            name=self.name.get_text().strip() or target,
+            target=target,
+            port=int(port) if port else None,
+            identity_file=self.key.get_text().strip() or None,
+        )
+
+    def _show_result(self, text: str, css_class: str = "dim-label") -> None:
+        self.result.set_css_classes([css_class])
+        self.result.set_text(text)
+
+    def _stop_probe(self) -> None:
+        if self._probe:
+            self._probe.stop()
+            self._probe = None
+
+    def _on_test(self, _button) -> None:
+        """Connect for real and fetch one sample."""
+        host = self._host()
+        if not host:
+            return
+        self._stop_probe()
+        self._show_result("Connecting…")
+        started = time.monotonic()
+
+        def changed():
+            probe = self._probe
+            if probe.state == "connecting":
+                return
+            if probe.state == "connected":
+                count = len(probe.sample.gpus or [])
+                gpus = f"{count} NVIDIA GPU{'s' * (count > 1)} found" if count else "no NVIDIA GPU"
+                seconds = time.monotonic() - started
+                self._show_result(f"✓ Connected · {gpus} · {seconds:.1f}s", "success")
+            else:
+                self._show_result(probe.error, "error")
+            self._stop_probe()
+
+        self._probe = Session(host, 2, changed)
+        self._probe.start()
+
+    def _on_confirm(self, _button) -> None:
+        host = self._host()
+        if host:
+            self.close()
+            self.on_done(host)
