@@ -15,11 +15,11 @@ A simple GPU monitor that watches all your machines from one window.
 
 ## Install
 
-Download [vramtop_latest_all.deb](https://github.com/HyeonJaeGil/vramtop/releases/latest/download/vramtop_latest_all.deb)
+Download [vramtop.deb](https://github.com/HyeonJaeGil/vramtop/releases/latest/download/vramtop.deb)
 and install it:
 
 ```sh
-sudo apt install ./vramtop_latest_all.deb
+sudo apt install ./vramtop.deb
 ```
 
 Open vramtop and click `+` to add a server. `Host` aliases from your SSH

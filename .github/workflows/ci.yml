@@ -82,7 +82,7 @@ jobs:
       - name: The tag has to match the version in pyproject.toml
         run: test -f "vramtop_${GITHUB_REF_NAME#v}_all.deb"
       - name: Same package under a name that does not change, for a stable download link
-        run: cp "vramtop_${GITHUB_REF_NAME#v}_all.deb" vramtop_latest_all.deb
+        run: cp "vramtop_${GITHUB_REF_NAME#v}_all.deb" vramtop.deb
       - uses: softprops/action-gh-release@v3
         with:
           files: vramtop_*.deb
