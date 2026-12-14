@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import signal
 import sys
 from pathlib import Path
 
@@ -36,6 +37,13 @@ class App(Adw.Application):
         # Closing the windows (instead of quitting outright) lets the main one save its state.
         quit_action.connect("activate", lambda *_args: [w.close() for w in self.get_windows()])
         self.add_action(quit_action)
+        # Logging out or `kill` ends the app with a signal: close properly then too.
+        for number in (signal.SIGTERM, signal.SIGINT):
+            GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self._on_signal)
+
+    def _on_signal(self) -> bool:
+        self.activate_action("quit", None)
+        return GLib.SOURCE_CONTINUE
 
     def do_activate(self):
         win = next((w for w in self.get_windows() if isinstance(w, Window)), None)
