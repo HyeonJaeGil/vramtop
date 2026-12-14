@@ -6,22 +6,20 @@ A simple GPU monitor that watches all your machines from one window.
 
 - vramtop operates on Ubuntu 22.04 and newer versions.
 - vramtop uses the `ssh` program on your computer.
-- If `ssh <host>` connects in a terminal, vramtop can connect.
-- If the server asks for a password, a key passphrase or a verification code,
-  vramtop shows a prompt.
-- vramtop keeps passwords and passphrases in memory until you quit. It does not
-  save them to disk.
+- You can connect to a server with an SSH key, `ssh-agent`, a password, or a
+  2FA code.
+- vramtop does not store passwords or passphrases on disk.
 - vramtop runs `nvidia-smi` on each machine to get the GPU data. Therefore, it
   shows only NVIDIA GPUs.
 - vramtop only reads data. It does not install software on the servers.
 
 ## Install
 
-Download the `.deb` from [Releases](https://github.com/HyeonJaeGil/vramtop/releases)
+Download [vramtop_latest_all.deb](https://github.com/HyeonJaeGil/vramtop/releases/latest/download/vramtop_latest_all.deb)
 and install it:
 
 ```sh
-sudo apt install ./vramtop_0.5.1_all.deb
+sudo apt install ./vramtop_latest_all.deb
 ```
 
 Open vramtop and click `+` to add a server. `Host` aliases from your SSH
