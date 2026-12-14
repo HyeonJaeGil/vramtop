@@ -1,0 +1,15 @@
+#!/usr/bin/make -f
+# Plain debhelper with an install list (debian/tabtop.install). pybuild would need
+# setuptools >= 61 to read pyproject.toml; Ubuntu 22.04, where the package is built, has 59.
+
+PKG := debian/tabtop/usr/lib/python3/dist-packages/tabtop
+
+%:
+	dh $@ --with python3
+
+# The top-level Makefile is for development; it is not a build system for dh to drive.
+override_dh_auto_clean override_dh_auto_build override_dh_auto_test override_dh_auto_install:
+
+override_dh_install:
+	dh_install -X__pycache__
+	printf '__version__ = "%s"\n' "$$(dpkg-parsechangelog -SVersion)" > $(PKG)/_version.py

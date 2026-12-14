@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.HyeonJaeGil.tabtop</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>tabtop</name>
+  <summary>CPU, memory and GPU usage of this PC and SSH servers</summary>
+  <description>
+    <p>
+      tabtop shows CPU, memory, NVIDIA GPU and VRAM usage as plain rows of text and bars,
+      like htop and nvidia-smi, with one tab for this computer and one for each SSH server.
+    </p>
+    <p>
+      Servers are reached with the system ssh command, so anything that works as
+      "ssh name" in a terminal works here. Nothing is installed on the servers.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.HyeonJaeGil.tabtop.desktop</launchable>
+  <url type="homepage">https://github.com/HyeonJaeGil/tabtop</url>
+  <developer_name>HyeonJaeGil</developer_name>
+  <content_rating type="oars-1.1"/>
+</component>

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=tabtop
+GenericName=System Monitor
+Comment=CPU, memory and NVIDIA GPU usage of this PC and SSH servers
+Exec=tabtop
+TryExec=tabtop
+Icon=io.github.HyeonJaeGil.tabtop
+Terminal=false
+Categories=System;Monitor;GTK;
+Keywords=gpu;vram;nvidia;cpu;memory;ssh;htop;monitor;
+StartupNotify=true

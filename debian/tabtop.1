@@ -1,0 +1,45 @@
+.TH TABTOP 1 "December 2026" "tabtop" "User Commands"
+.SH NAME
+tabtop \- CPU, memory and NVIDIA GPU usage of this PC and SSH servers, in tabs
+.SH SYNOPSIS
+.B tabtop
+.RB [ \-\-dump
+.RB [ \-\-host
+.IR NAME ]]
+.RB [ \-\-version ]
+.SH DESCRIPTION
+.B tabtop
+opens a window with one tab for this computer and one for each SSH server.
+Each tab shows CPU usage (total and per core), memory, and per NVIDIA GPU
+the memory, utilisation, temperature and power draw, followed by the
+processes that use GPU memory.
+.PP
+Servers are reached with the system
+.BR ssh (1)
+command and need nothing installed. Only key or agent authentication is
+supported.
+.SH OPTIONS
+.TP
+.B \-\-dump
+Print one sample of this computer as JSON and exit, without opening a window.
+.TP
+.BI \-\-host " NAME"
+With
+.BR \-\-dump :
+sample the configured server
+.I NAME
+instead.
+.TP
+.B \-\-version
+Print the version and exit.
+.SH FILES
+.TP
+.I ~/.config/tabtop/config.json
+Servers, refresh interval and tab-switching shortcuts.
+.TP
+.I ~/.local/state/tabtop/state.json
+Window size, last tab and per-host core expansion.
+.SH SEE ALSO
+.BR ssh (1),
+.BR ssh_config (5),
+.BR nvidia\-smi (1)
