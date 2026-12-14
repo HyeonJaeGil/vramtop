@@ -207,7 +207,7 @@ def test_connection_problem_screen():
     ]
     v.error_kind, v.retry_in = "auth", None
     assert texts(layout(v, 920, 600, char_w))[-1] == (
-        "Not retrying. Check that `ssh admin@10.0.0.31` works in a terminal without a password."
+        "Not retrying. Reconnect to try again, or check `ssh admin@10.0.0.31` in a terminal."
     )
     v.error_kind = "hostkey"
     assert "verify the host key" in texts(layout(v, 920, 600, char_w))[-1]

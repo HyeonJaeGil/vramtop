@@ -12,7 +12,8 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import APP_ID
+from . import APP_ID, session
+from .askpass import Broker
 from .config import load_config
 from .window import Window, shortcuts
 
@@ -33,12 +34,42 @@ class App(Adw.Application):
             Gdk.Display.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
         )
         Gtk.Window.set_default_icon_name(APP_ID)
+        session.broker = Broker(self._prompt)
+        session.broker.serve()
+        self.connect("shutdown", lambda _app: session.broker.close())
         quit_action = Gio.SimpleAction.new("quit", None)
         quit_action.connect("activate", self._on_quit)
         self.add_action(quit_action)
         # Logging out or `kill` ends the app with a signal: close properly then too.
         for number in (signal.SIGTERM, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self._on_signal)
+
+    def _prompt(self, name: str, prompt: str, done) -> None:
+        """ssh wants a password, a key passphrase or a verification code for a server."""
+        parent = self.get_active_window()
+        if not parent or not parent.get_visible():
+            done(None)  # closed to the background: no window out of nowhere
+            return
+        dialog = Gtk.MessageDialog(
+            transient_for=parent,
+            modal=True,
+            text=name,
+            secondary_text=prompt.strip(),
+        )
+        entry = Gtk.PasswordEntry(show_peek_icon=True, activates_default=True)
+        dialog.get_message_area().append(entry)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Connect", Gtk.ResponseType.ACCEPT).add_css_class("suggested-action")
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+
+        def answered(dialog, response):
+            text = entry.get_text()
+            dialog.destroy()
+            done(text if response == Gtk.ResponseType.ACCEPT else None)
+
+        dialog.connect("response", answered)
+        dialog.present()
+        entry.grab_focus()
 
     def _on_quit(self, *_args) -> None:
         for window in self.get_windows():

@@ -89,8 +89,8 @@ class ServerDialog(Adw.Window):
         test_row.append(self.result)
 
         note = Gtk.Label(
-            label="Password login is not supported. `ssh <target>` must work in a terminal "
-            "without asking for a password.",
+            label="If the server asks for a password, vramtop asks you when it connects and "
+            "keeps it until you quit. It is not saved.",
             xalign=0,
             wrap=True,
         )

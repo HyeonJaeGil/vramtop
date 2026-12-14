@@ -14,20 +14,24 @@ from .parser import Sample, StreamParser
 
 SCRIPT = Path(__file__).with_name("collector.sh").read_bytes()
 
+# Set by the app to an askpass.Broker: ssh's questions then go to a window. Without one
+# (the command line), ssh must never ask.
+broker = None
+
+BATCH = ["-o", "BatchMode=yes"]
 SSH_OPTIONS = [
     "-T",
-    "-o", "BatchMode=yes",  # never prompt: a missing key fails instead of asking for a password
     "-o", "ConnectTimeout=10",
     "-o", "ServerAliveInterval=15",
     "-o", "ServerAliveCountMax=3",
 ]  # fmt: skip
 
 
-def command_for(host: Host | None) -> list[str]:
+def command_for(host: Host | None, batch: bool = True) -> list[str]:
     """Argument list for the collector shell. Never a shell string: user input stays inert."""
     if host is None:
         return ["sh"]
-    argv = ["ssh", *SSH_OPTIONS]
+    argv = ["ssh", *SSH_OPTIONS, *(BATCH if batch else [])]
     if host.port:
         argv += ["-p", str(host.port)]
     if host.identity_file:
@@ -65,6 +69,7 @@ class Session:
         self._proc: Gio.Subprocess | None = None
         self._cancel: Gio.Cancellable | None = None
         self._timer = 0
+        self._run = ""  # this attempt's id at the broker
 
     def start(self) -> None:
         self.stop()
@@ -79,8 +84,14 @@ class Session:
             | Gio.SubprocessFlags.STDOUT_PIPE
             | Gio.SubprocessFlags.STDERR_PIPE
         )
+        launcher = Gio.SubprocessLauncher.new(flags)
+        asks = bool(self.host and broker)
+        if asks:
+            self._run, env = broker.begin(self.host.target, self.host.name)
+            for name, value in env.items():
+                launcher.setenv(name, value, True)
         try:
-            proc = Gio.Subprocess.new(command_for(self.host), flags)
+            proc = launcher.spawnv(command_for(self.host, batch=not asks))
         except GLib.Error as e:  # ssh is not installed
             self._fail(e.message, "network")
             return
@@ -104,6 +115,9 @@ class Session:
             self._timer = 0
         if self._cancel:
             self._cancel.cancel()
+        if self._run:
+            broker.end(self._run)
+            self._run = ""
         if self._proc:
             self._proc.send_signal(signal.SIGTERM)
             self._proc = None
@@ -136,6 +150,9 @@ class Session:
             self.sample = sample
             self.sample_time = time.monotonic()
             self.state = "connected"
+            # What ssh said while logging in (a refused first password, say) is history now
+            # and must not explain a later disconnect.
+            self._stderr.clear()
             self.attempt = 0
             self.error = self.error_kind = ""
             self.on_change()
@@ -167,6 +184,11 @@ class Session:
         self.error = error
         self.error_kind = kind
         self.retry_at = None
+        if self._run:
+            broker.end(self._run)
+            self._run = ""
+            if kind == "auth":
+                broker.forget(self.host.target)
         if kind == "network":
             # Back off 2 s, 4 s, ... up to 60 s. Authentication and host key failures are not
             # retried: repeating them can get the user banned by fail2ban.
