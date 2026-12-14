@@ -1,0 +1,19 @@
+Welcome to the lab! This banner line is not part of any block.
+@@BEGIN
+@@STAT
+cpu  4705 150 1120 16250 520 0 30 0 0 0
+cpu0 2400 80 560 8100 260 0 20 0 0 0
+cpu1 2305 70 560 8150 260 0 10 0 0 0
+@@LOADAVG
+0.52 0.61 0.58 2/345 6789
+@@UPTIME
+12000.10 23000.20
+@@MEMINFO
+MemTotal: 16308388
+MemAvailable: 9123456
+@@GPU
+0, GPU-bbbbbbbb-0000-0000-0000-000000000000, NVIDIA GeForce GTX 1050, [N/A], 1024, 4096, 51, [N/A]
+@@GPUPROC
+GPU-bbbbbbbb-0000-0000-0000-000000000000, 4242, [N/A], dana, 01:02, python serve.py
+GPU-bbbbbbbb-0000-0000-0000-000000000000, 999, 300, , ,
+@@END
