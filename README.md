@@ -4,10 +4,14 @@ A simple GPU monitor that watches all your machines from one window.
 
 <img src="docs/screenshot.png" alt="vramtop showing a server with four GPUs" width="720">
 
-Runs on Ubuntu 22.04 and later. It uses your system `ssh` with key or
-`ssh-agent` login only: if `ssh host` works in a terminal without asking
-for anything, it works here. GPU stats come from `nvidia-smi`. vramtop is
-read-only and installs nothing on the servers.
+- vramtop operates on Ubuntu 22.04 and newer versions.
+- vramtop uses the `ssh` program on your computer.
+- vramtop connects only with an SSH key or `ssh-agent`. It does not accept
+  passwords or other prompts.
+- If `ssh <host>` connects in a terminal without a prompt, vramtop can connect.
+- vramtop runs `nvidia-smi` on each machine to get the GPU data. Therefore, it
+  shows only NVIDIA GPUs.
+- vramtop only reads data. It does not install software on the servers.
 
 ## Install
 
