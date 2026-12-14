@@ -55,9 +55,12 @@ def main() -> None:
     parser.add_argument("--version", action="version", version=f"tabtop {__version__}")
     parser.add_argument("--dump", action="store_true", help="print one sample as JSON and exit")
     parser.add_argument("--host", metavar="NAME", help="with --dump: a configured server")
+    parser.add_argument("--smoke", action="store_true", help=argparse.SUPPRESS)  # for CI
     args = parser.parse_args()
     if args.host and not args.dump:
         parser.error("--host needs --dump")
     if args.dump:
         sys.exit(dump(args.host))
-    parser.error("the window is not implemented yet; use --dump")
+    from .app import run
+
+    sys.exit(run(args.smoke))

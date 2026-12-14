@@ -1,0 +1,319 @@
+"""Main window: header bar, one tab per host, tab status icons and tooltips."""
+
+from __future__ import annotations
+
+import html
+import io
+import math
+import time
+
+import cairo
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Adw", "1")
+from gi.repository import Adw, Gio, GLib, Gtk
+
+from . import APP_ID, __version__
+from .config import Config, Host, load_state, save_config, save_state
+from .dialogs import ServerDialog
+from .host_view import HostView
+from .layout import HostState, tooltip
+from .preferences import Preferences
+from .session import Session
+
+
+def shortcuts(config: Config) -> list[tuple[str, str | None, list[str]]]:
+    """(title, action, accelerators): one table for the accelerators and both shortcut lists."""
+    return [
+        ("Next tab", "win.next-tab", config.shortcuts["next_tab"]),
+        ("Previous tab", "win.prev-tab", config.shortcuts["prev_tab"]),
+        ("Go to tab 1–9", None, ["<Control>1...9"]),
+        ("Add server", "win.add-server", ["<Control>n"]),
+        ("Edit current server", "win.edit-server", ["<Control>e"]),
+        ("Reconnect", "win.reconnect", ["<Control>r"]),
+        ("Preferences", "win.preferences", ["<Control>comma"]),
+        ("Keyboard shortcuts", "win.shortcuts", ["<Control>question"]),
+        ("Quit", "app.quit", ["<Control>q"]),
+    ]
+
+
+def _status_icon(state: str) -> Gio.Icon:
+    """Connection state as a shape, not only a colour: disc, ring or cross."""
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 32, 32)
+    cr = cairo.Context(surface)
+    if state == "connected":
+        cr.set_source_rgb(0.18, 0.76, 0.49)
+        cr.arc(16, 16, 9, 0, 2 * math.pi)
+        cr.fill()
+    elif state == "connecting":
+        cr.set_source_rgb(0.90, 0.65, 0.04)
+        cr.set_line_width(4)
+        cr.arc(16, 16, 8, 0, 2 * math.pi)
+        cr.stroke()
+    else:
+        cr.set_source_rgb(0.88, 0.11, 0.14)
+        cr.set_line_width(5)
+        for x in (8, 24):
+            cr.move_to(x, 8)
+            cr.line_to(32 - x, 24)
+        cr.stroke()
+    png = io.BytesIO()
+    surface.write_to_png(png)
+    return Gio.BytesIcon.new(GLib.Bytes.new(png.getvalue()))
+
+
+class HostTab:
+    """One tab: a host (None = this computer), its session, its view and its tab page."""
+
+    def __init__(self, win: Window, host: Host | None):
+        self.win = win
+        self.host = host
+        self.session: Session | None = None
+        self.view = HostView(self._on_action)
+        self.page = win.tabs.append(self.view)
+        self.restart()
+
+    @property
+    def key(self) -> str:
+        return self.host.target if self.host else "@local"
+
+    def restart(self) -> None:
+        """(Re)start collecting, with the current host settings and interval."""
+        if self.session:
+            self.session.stop()
+        self.session = Session(self.host, self.win.config.interval_seconds, self.refresh)
+        self.session.start()
+
+    def is_fresh(self) -> bool:
+        s = self.session
+        return s.state == "connected" and time.monotonic() - s.sample_time <= 3 * s.interval
+
+    def refresh(self) -> None:
+        s, now = self.session, time.monotonic()
+        state = HostState(
+            name=self.host.name if self.host else "Local",
+            target=self.host.target if self.host else "this computer",
+            interval=s.interval,
+            state=s.state,
+            sample=s.sample,
+            age=now - s.sample_time if s.sample_time else None,
+            error=s.error,
+            error_kind=s.error_kind,
+            attempt=s.attempt,
+            retry_in=max(0, math.ceil(s.retry_at - now)) if s.retry_at else None,
+            cores_shown=self.win.config.cores_shown,
+            expanded=self.key in self.win.expanded,
+            local=self.host is None,
+        )
+        self.view.update(state)
+        self.page.set_title(state.name)
+        self.page.set_icon(self.win.icons[s.state])
+        self.page.set_tooltip(tooltip(state))
+
+    def _on_action(self, action: str) -> None:
+        if action == "cores":
+            self.win.expanded ^= {self.key}
+            self.refresh()
+        elif action == "reconnect":
+            self.session.reconnect()
+        elif action == "edit":
+            self.win.edit_host(self)
+
+
+class Window(Adw.ApplicationWindow):
+    def __init__(self, app, config: Config, recovered: bool):
+        super().__init__(application=app, title="tabtop")
+        self.config = config
+        state = load_state()
+
+        def saved(key, default):
+            return state[key] if isinstance(state.get(key), int) else default
+
+        self.expanded = {key for key in state.get("expanded", []) if isinstance(key, str)}
+        self.set_default_size(saved("width", 920), saved("height", 600))
+        self.icons = {s: _status_icon(s) for s in ("connected", "connecting", "disconnected")}
+
+        header = Adw.HeaderBar()
+        header.pack_start(
+            Gtk.Button(
+                icon_name="list-add-symbolic",
+                tooltip_text="Add server",
+                action_name="win.add-server",
+            )
+        )
+        menu = Gio.Menu()
+        menu.append("Preferences", "win.preferences")
+        menu.append("Keyboard Shortcuts", "win.shortcuts")
+        menu.append("About tabtop", "win.about")
+        header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
+
+        self.tabs = Adw.TabView(vexpand=True)
+        self.tabs.connect("close-page", self._on_close_page)
+        self.tabs.connect("page-reordered", self._on_reordered)
+        self._closing = None
+        self.toasts = Adw.ToastOverlay(child=self.tabs)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(header)
+        box.append(Adw.TabBar(view=self.tabs, autohide=False))
+        box.append(self.toasts)
+        self.set_content(box)
+
+        actions = {
+            "add-server": lambda: ServerDialog(self, None, self.add_host).present(),
+            "edit-server": lambda: self.edit_host(self.current()),
+            "reconnect": lambda: self.current().session.reconnect(),
+            "preferences": lambda: Preferences(self).present(),
+            "shortcuts": self._show_shortcuts,
+            "about": self._show_about,
+            "next-tab": lambda: self._select(self._position() + 1),
+            "prev-tab": lambda: self._select(self._position() - 1),
+        }
+        for name, callback in actions.items():
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", lambda _action, _param, run=callback: run())
+            self.add_action(action)
+        goto = Gio.SimpleAction.new("goto-tab", GLib.VariantType.new("i"))
+        goto.connect("activate", lambda _a, n: n.get_int32() < len(self.tab_list)
+                     and self._select(n.get_int32()))  # fmt: skip
+        self.add_action(goto)
+
+        # Local is always the first tab; servers follow in config order. Every tab keeps
+        # collecting while hidden, so switching shows current values at once.
+        self.tab_list = [HostTab(self, None)] + [HostTab(self, host) for host in config.hosts]
+        self._select(min(saved("tab", 0), len(self.tab_list) - 1))
+
+        GLib.timeout_add_seconds(1, self._tick)
+        Adw.StyleManager.get_default().connect("notify::dark", self._redraw)
+        self.connect("close-request", self._on_close_request)
+        app.connect("shutdown", lambda _app: [tab.session.stop() for tab in self.tab_list])
+        if recovered:
+            self.toasts.add_toast(
+                Adw.Toast(
+                    title="Could not read config.json. Started with defaults; "
+                    "the old file was kept as config.json.bak.",
+                    timeout=0,
+                )
+            )
+
+    # Tabs
+
+    def current(self) -> HostTab:
+        return self.tab_list[self._position()]
+
+    def _position(self) -> int:
+        return self.tabs.get_page_position(self.tabs.get_selected_page())
+
+    def _select(self, position: int) -> None:
+        """Select a tab; stepping past either end wraps around."""
+        self.tabs.set_selected_page(self.tab_list[position % len(self.tab_list)].page)
+
+    def _tick(self) -> bool:
+        """Once a second: retry countdowns and "data Ns old" move without new samples."""
+        for tab in self.tab_list:
+            if not tab.is_fresh():
+                tab.refresh()
+        return GLib.SOURCE_CONTINUE
+
+    def _redraw(self, *_args) -> None:
+        for tab in self.tab_list:
+            tab.view.area.queue_draw()
+
+    def _on_close_page(self, view, page) -> bool:
+        # Tabs only go away when their server is removed.
+        view.close_page_finish(page, page == self._closing)
+        return True
+
+    def _on_reordered(self, *_args) -> None:
+        """A tab was dragged: keep Local first and store the new server order."""
+        self.tabs.reorder_first(self.tab_list[0].page)
+        self.tab_list.sort(key=lambda tab: self.tabs.get_page_position(tab.page))
+        self._save_hosts()
+
+    def _on_close_request(self, _window) -> bool:
+        width, height = self.get_default_size()
+        save_state(
+            {
+                "width": width,
+                "height": height,
+                "tab": self._position(),
+                "expanded": sorted(self.expanded),
+            }
+        )
+        return False
+
+    # Servers. Changes apply at once; nothing needs a restart.
+
+    def _save_hosts(self) -> None:
+        self.config.hosts = [tab.host for tab in self.tab_list[1:]]
+        save_config(self.config)
+
+    def add_host(self, host: Host) -> None:
+        tab = HostTab(self, host)
+        self.tab_list.append(tab)
+        self._save_hosts()
+        self.tabs.set_selected_page(tab.page)
+
+    def edit_host(self, tab: HostTab, parent: Gtk.Window | None = None) -> None:
+        if tab.host:  # Local cannot be edited
+
+            def done(host: Host) -> None:
+                tab.host = host
+                self._save_hosts()
+                tab.restart()
+
+            ServerDialog(parent or self, tab.host, done).present()
+
+    def remove_host(self, tab: HostTab) -> None:
+        tab.session.stop()
+        self.tab_list.remove(tab)
+        self._save_hosts()
+        self._closing = tab.page
+        self.tabs.close_page(tab.page)
+
+    def apply_settings(self, restart: bool) -> None:
+        """Preferences changed. A new interval needs new collectors; the rest is a redraw."""
+        save_config(self.config)
+        for tab in self.tab_list:
+            if restart:
+                tab.restart()
+            else:
+                tab.refresh()
+
+    # Menu
+
+    def _show_shortcuts(self) -> None:
+        rows = "".join(
+            '<child><object class="GtkShortcutsShortcut">'
+            f'<property name="title">{html.escape(title)}</property>'
+            f'<property name="accelerator">{html.escape(" ".join(accels))}</property>'
+            "</object></child>"
+            for title, _action, accels in shortcuts(self.config)
+        )
+        # GTK 4.6 can only build a shortcuts window from XML.
+        builder = Gtk.Builder.new_from_string(
+            '<interface><object class="GtkShortcutsWindow" id="window">'
+            '<property name="modal">1</property>'
+            '<child><object class="GtkShortcutsSection">'
+            '<property name="section-name">shortcuts</property>'
+            '<property name="max-height">12</property>'
+            '<child><object class="GtkShortcutsGroup">'
+            f'<property name="title">tabtop</property>{rows}'
+            "</object></child></object></child></object></interface>",
+            -1,
+        )
+        window = builder.get_object("window")
+        window.set_transient_for(self)
+        window.present()
+
+    def _show_about(self) -> None:
+        Gtk.AboutDialog(
+            transient_for=self,
+            modal=True,
+            program_name="tabtop",
+            logo_icon_name=APP_ID,
+            version=__version__,
+            comments="CPU, memory and NVIDIA GPU usage of this PC and SSH servers, in tabs.",
+            website="https://github.com/HyeonJaeGil/tabtop",
+            license_type=Gtk.License.MIT_X11,
+        ).present()
