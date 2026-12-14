@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-14
+
+### Added
+
+- The Add Server dialog has a button that lists every host found in the SSH config, and
+  suggestions now match anywhere in the alias.
+- Host aliases are also read from `~/.ssh/config.d/*`, `~/.ssh/conf.d/*` and
+  `/etc/ssh/ssh_config.d/*.conf`.
+- Quit in the menu.
+
+### Changed
+
+- Closing the window hides it and keeps the connections up. Starting vramtop again shows
+  the window. Ctrl+Q or Quit in the menu ends the app.
+- The tab summary goes away 0.1 s after the pointer leaves the tab bar, down from 0.4 s.
+- The README is down to what the app is and how to install it.
+
 ## [0.2.0] - 2026-12-14
 
 ### Changed
@@ -43,5 +60,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vramtop --dump` prints a sample as JSON.
 - A `.deb` package for Ubuntu 22.04 and later.
 
+[0.3.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v0.3.0
 [0.2.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v0.2.0
 [0.1.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v0.1.0

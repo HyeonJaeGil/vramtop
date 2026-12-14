@@ -1,6 +1,6 @@
 [project]
 name = "vramtop"
-version = "0.2.0"
+version = "0.3.0"
 description = "CPU, memory and NVIDIA GPU usage of this PC and SSH servers, in tabs"
 readme = "README.md"
 license = { text = "MIT" }
