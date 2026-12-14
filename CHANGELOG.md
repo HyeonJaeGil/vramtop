@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-15
+
+### Added
+
+- Right-click a tab to edit, reconnect or remove its server. Server tabs also show a
+  close button, which removes the server after asking.
+
+### Changed
+
+- The default refresh interval is 1 second, down from 2. An interval already saved in
+  config.json is kept.
+- The README screenshot is taken at twice the resolution.
+
 ## [0.3.0] - 2026-12-14
 
 ### Added
@@ -60,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `vramtop --dump` prints a sample as JSON.
 - A `.deb` package for Ubuntu 22.04 and later.
 
+[0.4.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v0.4.0
 [0.3.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v0.3.0
 [0.2.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v0.2.0
 [0.1.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v0.1.0
