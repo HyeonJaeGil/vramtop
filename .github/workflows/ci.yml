@@ -85,5 +85,5 @@ jobs:
         run: cp "vramtop_${GITHUB_REF_NAME#v}_all.deb" vramtop.deb
       - uses: softprops/action-gh-release@v3
         with:
-          files: vramtop_*.deb
+          files: vramtop*.deb
           generate_release_notes: true
