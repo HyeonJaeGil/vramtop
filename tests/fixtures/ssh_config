@@ -1,0 +1,14 @@
+# Anonymised sample of a user's ~/.ssh/config
+Include config.d/*.conf missing.conf
+
+Host gpu-box storage
+    HostName 10.0.0.31
+    User admin
+
+Host=quoted "second alias"   # trailing comment
+Host *.lab !bastion web?
+    ProxyJump bastion
+
+host lowercase
+Host *
+    ServerAliveInterval 30
