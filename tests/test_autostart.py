@@ -1,4 +1,4 @@
-from tabtop import APP_ID, autostart
+from vramtop import APP_ID, autostart
 
 
 def test_switch_creates_and_removes_the_entry(tmp_path, monkeypatch):
@@ -7,7 +7,7 @@ def test_switch_creates_and_removes_the_entry(tmp_path, monkeypatch):
     assert not autostart.is_enabled()
     autostart.set_enabled(True)
     assert autostart.is_enabled()
-    assert "Exec=tabtop\nTryExec=tabtop\n" in entry.read_text()
+    assert "Exec=vramtop\nTryExec=vramtop\n" in entry.read_text()
     autostart.set_enabled(False)
     autostart.set_enabled(False)  # removing twice is fine
     assert not entry.exists()

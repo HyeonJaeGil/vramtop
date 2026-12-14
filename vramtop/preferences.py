@@ -27,7 +27,7 @@ class Preferences(Adw.PreferencesWindow):
         )
         row = Adw.ActionRow(
             title="Start at login",
-            subtitle="Open tabtop when you log in to Ubuntu",
+            subtitle="Open vramtop when you log in to Ubuntu",
             activatable_widget=start,
         )
         row.add_suffix(start)
@@ -59,7 +59,7 @@ class Preferences(Adw.PreferencesWindow):
             row.add_suffix(Gtk.ShortcutLabel(accelerator=" ".join(accels), valign=Gtk.Align.CENTER))
             keys.add(row)
         note = Gtk.Label(
-            label="Tab-switching shortcuts can be changed in ~/.config/tabtop/config.json.",
+            label="Tab-switching shortcuts can be changed in ~/.config/vramtop/config.json.",
             xalign=0,
             wrap=True,
             margin_top=12,

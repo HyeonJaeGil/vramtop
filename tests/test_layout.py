@@ -1,8 +1,8 @@
 import pytest
 from test_parser import samples
 
-from tabtop.layout import MIN_WIDTH, PAD_Y, Bar, HostState, Text, layout, tooltip
-from tabtop.parser import Sample
+from vramtop.layout import MIN_WIDTH, PAD_Y, Bar, HostState, Text, layout, tooltip
+from vramtop.parser import Sample
 
 
 def char_w(font_px):

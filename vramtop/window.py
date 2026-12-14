@@ -209,7 +209,7 @@ class HostTab:
 
 class Window(Adw.ApplicationWindow):
     def __init__(self, app, config: Config, recovered: bool):
-        super().__init__(application=app, title="tabtop")
+        super().__init__(application=app, title="vramtop")
         self.config = config
         state = load_state()
 
@@ -232,7 +232,7 @@ class Window(Adw.ApplicationWindow):
         menu = Gio.Menu()
         menu.append("Preferences", "win.preferences")
         menu.append("Keyboard Shortcuts", "win.shortcuts")
-        menu.append("About tabtop", "win.about")
+        menu.append("About vramtop", "win.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
 
         self.tabs = Adw.TabView(vexpand=True)
@@ -414,7 +414,7 @@ class Window(Adw.ApplicationWindow):
             '<property name="section-name">shortcuts</property>'
             '<property name="max-height">12</property>'
             '<child><object class="GtkShortcutsGroup">'
-            f'<property name="title">tabtop</property>{rows}'
+            f'<property name="title">vramtop</property>{rows}'
             "</object></child></object></child></object></interface>",
             -1,
         )
@@ -426,10 +426,10 @@ class Window(Adw.ApplicationWindow):
         Gtk.AboutDialog(
             transient_for=self,
             modal=True,
-            program_name="tabtop",
+            program_name="vramtop",
             logo_icon_name=APP_ID,
             version=__version__,
             comments="CPU, memory and NVIDIA GPU usage of this PC and SSH servers, in tabs.",
-            website="https://github.com/HyeonJaeGil/tabtop",
+            website="https://github.com/HyeonJaeGil/vramtop",
             license_type=Gtk.License.MIT_X11,
         ).present()

@@ -32,7 +32,7 @@ class Config:
 
 
 def _xdg(variable: str, fallback: str) -> Path:
-    return Path(os.environ.get(variable) or Path.home() / fallback) / "tabtop"
+    return Path(os.environ.get(variable) or Path.home() / fallback) / "vramtop"
 
 
 def config_path() -> Path:

@@ -8,9 +8,9 @@ from . import APP_ID
 # TryExec makes the session skip the entry quietly if the package has been removed.
 ENTRY = f"""[Desktop Entry]
 Type=Application
-Name=tabtop
-Exec=tabtop
-TryExec=tabtop
+Name=vramtop
+Exec=vramtop
+TryExec=vramtop
 Icon={APP_ID}
 """
 

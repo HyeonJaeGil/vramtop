@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=tabtop
+Name=vramtop
 GenericName=System Monitor
 Comment=CPU, memory and NVIDIA GPU usage of this PC and SSH servers
-Exec=tabtop
-TryExec=tabtop
-Icon=io.github.HyeonJaeGil.tabtop
+Exec=vramtop
+TryExec=vramtop
+Icon=io.github.HyeonJaeGil.vramtop
 Terminal=false
 Categories=System;Monitor;GTK;
 Keywords=gpu;vram;nvidia;cpu;memory;ssh;htop;monitor;

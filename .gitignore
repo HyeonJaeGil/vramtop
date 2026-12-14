@@ -3,11 +3,11 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 dist/
-tabtop/_version.py
+vramtop/_version.py
 debian/changelog
 debian/.debhelper/
-debian/tabtop/
-debian/tabtop.substvars
-debian/tabtop.*.debhelper
+debian/vramtop/
+debian/vramtop.substvars
+debian/vramtop.*.debhelper
 debian/debhelper-build-stamp
 debian/files

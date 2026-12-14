@@ -4,10 +4,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-14
 
 ### Changed
 
+- The app is now called vramtop: the command, the package, the application ID and the
+  settings directory (`~/.config/vramtop`) all use the new name. It was released as
+  tabtop 0.1.0.
 - The tab summary appears as soon as the pointer is on a tab, stays while it rests
   there, and lingers briefly when the pointer leaves the tab bar.
 
@@ -37,7 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Keyboard shortcuts for switching tabs, adding and editing servers and reconnecting.
 - Preferences: start at login, refresh interval and the number of cores shown.
 - The window size, the last tab and expanded core lists are remembered.
-- `tabtop --dump` prints a sample as JSON.
+- `vramtop --dump` prints a sample as JSON.
 - A `.deb` package for Ubuntu 22.04 and later.
 
-[0.1.0]: https://github.com/HyeonJaeGil/tabtop/releases/tag/v0.1.0
+[0.2.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v0.2.0
+[0.1.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v0.1.0

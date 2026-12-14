@@ -1,5 +1,5 @@
 #!/bin/sh
-# tabtop collector: prints one raw sample per interval, forever.
+# vramtop collector: prints one raw sample per interval, forever.
 #
 # The app prepends "interval=N" and pipes this file into `sh`, either locally
 # or on the far side of ssh. It needs only sh, cat, sleep and ps; nvidia-smi is

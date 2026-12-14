@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-from tabtop import config
-from tabtop.config import Config, Host
+from vramtop import config
+from vramtop.config import Config, Host
 
 
 @pytest.fixture(autouse=True)

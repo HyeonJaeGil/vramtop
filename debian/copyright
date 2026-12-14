@@ -1,6 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
-Upstream-Name: tabtop
-Source: https://github.com/HyeonJaeGil/tabtop
+Upstream-Name: vramtop
+Source: https://github.com/HyeonJaeGil/vramtop
 
 Files: *
 Copyright: 2026 HyeonJaeGil

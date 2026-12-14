@@ -1,8 +1,8 @@
 #!/usr/bin/make -f
-# Plain debhelper with an install list (debian/tabtop.install). pybuild would need
+# Plain debhelper with an install list (debian/vramtop.install). pybuild would need
 # setuptools >= 61 to read pyproject.toml; Ubuntu 22.04, where the package is built, has 59.
 
-PKG := debian/tabtop/usr/lib/python3/dist-packages/tabtop
+PKG := debian/vramtop/usr/lib/python3/dist-packages/vramtop
 
 %:
 	dh $@ --with python3

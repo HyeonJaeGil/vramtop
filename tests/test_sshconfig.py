@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from tabtop.sshconfig import host_aliases
+from vramtop.sshconfig import host_aliases
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

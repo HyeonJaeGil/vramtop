@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from tabtop.parser import StreamParser
+from vramtop.parser import StreamParser
 
 FIXTURES = Path(__file__).parent / "fixtures"
 

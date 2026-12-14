@@ -34,7 +34,7 @@ def dump(host_name: str | None) -> int:
             del data["raw_cpu"]
             print(json.dumps(data, indent=2))
         elif session.state == "disconnected":
-            print(f"tabtop: {session.error}", file=sys.stderr)
+            print(f"vramtop: {session.error}", file=sys.stderr)
             status = 1
         else:
             return
@@ -49,10 +49,10 @@ def dump(host_name: str | None) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        prog="tabtop",
+        prog="vramtop",
         description="CPU, memory and NVIDIA GPU usage of this PC and SSH servers, in tabs.",
     )
-    parser.add_argument("--version", action="version", version=f"tabtop {__version__}")
+    parser.add_argument("--version", action="version", version=f"vramtop {__version__}")
     parser.add_argument("--dump", action="store_true", help="print one sample as JSON and exit")
     parser.add_argument("--host", metavar="NAME", help="with --dump: a configured server")
     parser.add_argument("--smoke", action="store_true", help=argparse.SUPPRESS)  # for CI

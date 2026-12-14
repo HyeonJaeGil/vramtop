@@ -1,13 +1,13 @@
-Source: tabtop
+Source: vramtop
 Section: utils
 Priority: optional
 Maintainer: HyeonJaeGil <HyeonJaeGil@users.noreply.github.com>
 Build-Depends: debhelper-compat (= 13), dh-python, python3
 Standards-Version: 4.6.0
-Homepage: https://github.com/HyeonJaeGil/tabtop
+Homepage: https://github.com/HyeonJaeGil/vramtop
 Rules-Requires-Root: no
 
-Package: tabtop
+Package: vramtop
 Architecture: all
 Depends: ${misc:Depends},
          ${python3:Depends},
@@ -18,7 +18,7 @@ Depends: ${misc:Depends},
          gir1.2-adw-1,
          openssh-client
 Description: CPU, memory and NVIDIA GPU monitor for this PC and SSH servers
- tabtop shows CPU, memory, NVIDIA GPU and VRAM usage as plain rows of text
+ vramtop shows CPU, memory, NVIDIA GPU and VRAM usage as plain rows of text
  and bars, like htop and nvidia-smi, with one tab for this computer and one
  for each SSH server.
  .

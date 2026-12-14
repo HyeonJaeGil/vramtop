@@ -59,14 +59,14 @@ jobs:
         with:
           name: deb
       - name: Install with apt, from the official archive only
-        run: apt-get update && apt-get install -y ./tabtop_*.deb
-      - run: tabtop --version
-      - run: tabtop --dump
+        run: apt-get update && apt-get install -y ./vramtop_*.deb
+      - run: vramtop --version
+      - run: vramtop --dump
       - name: Open every window under Xvfb
         # Catches calls to GTK or libadwaita API that this release does not have.
         run: |
           apt-get install -y xvfb dbus
-          GSK_RENDERER=cairo dbus-run-session -- xvfb-run -a tabtop --smoke
+          GSK_RENDERER=cairo dbus-run-session -- xvfb-run -a vramtop --smoke
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -80,8 +80,8 @@ jobs:
         with:
           name: deb
       - name: The tag has to match the version in pyproject.toml
-        run: test -f "tabtop_${GITHUB_REF_NAME#v}_all.deb"
+        run: test -f "vramtop_${GITHUB_REF_NAME#v}_all.deb"
       - uses: softprops/action-gh-release@v3
         with:
-          files: tabtop_*.deb
+          files: vramtop_*.deb
           generate_release_notes: true

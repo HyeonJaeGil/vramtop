@@ -1,0 +1,4 @@
+#!/usr/bin/python3
+from vramtop.cli import main
+
+main()

@@ -1,5 +1,0 @@
-tabtop usr/lib/python3/dist-packages
-bin/tabtop usr/bin
-data/io.github.HyeonJaeGil.tabtop.desktop usr/share/applications
-data/io.github.HyeonJaeGil.tabtop.svg usr/share/icons/hicolor/scalable/apps
-data/io.github.HyeonJaeGil.tabtop.metainfo.xml usr/share/metainfo
