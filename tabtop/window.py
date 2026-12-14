@@ -152,6 +152,7 @@ class Window(Adw.ApplicationWindow):
         self.tabs.connect("close-page", self._on_close_page)
         self.tabs.connect("page-reordered", self._on_reordered)
         self._closing = None
+        self._reorder_queued = False
         self.toasts = Adw.ToastOverlay(child=self.tabs)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(header)
@@ -225,10 +226,19 @@ class Window(Adw.ApplicationWindow):
         return True
 
     def _on_reordered(self, *_args) -> None:
+        # Moving a page from inside this signal leaves the tab bar out of step with the
+        # view, so tidy up once the drag has finished.
+        if not self._reorder_queued:
+            self._reorder_queued = True
+            GLib.idle_add(self._after_reorder)
+
+    def _after_reorder(self) -> bool:
         """A tab was dragged: keep Local first and store the new server order."""
+        self._reorder_queued = False
         self.tabs.reorder_first(self.tab_list[0].page)
         self.tab_list.sort(key=lambda tab: self.tabs.get_page_position(tab.page))
         self._save_hosts()
+        return GLib.SOURCE_REMOVE
 
     def _on_close_request(self, _window) -> bool:
         width, height = self.get_default_size()
