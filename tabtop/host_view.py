@@ -85,6 +85,10 @@ class HostView(Gtk.Overlay):
         self.area.connect("resize", self._on_resize)
         self.set_child(self.area)
         self.buttons: dict[str, Gtk.Button] = {}
+        # Never shown; tells the layout how tall a button is. The real buttons cannot be
+        # asked: a hidden widget measures as zero and a placed one includes its margin.
+        self._probe = Gtk.Button(label="Ag")
+        self._probe.add_css_class("host-button")
         for action in ("cores", "reconnect", "edit"):
             button = Gtk.Button(halign=Gtk.Align.START, valign=Gtk.Align.START, visible=False)
             button.add_css_class("host-button")
@@ -103,9 +107,7 @@ class HostView(Gtk.Overlay):
         return probe.get_size()[0] / Pango.SCALE / 20
 
     def _layout(self, width: float, height: float) -> Layout:
-        button = self.buttons["cores"]
-        # measure() includes the margin that positions the button; take it off again.
-        button_h = button.measure(Gtk.Orientation.VERTICAL, -1)[0] - button.get_margin_top()
+        button_h = self._probe.measure(Gtk.Orientation.VERTICAL, -1)[0]
         return layout(self.state, width, height, self._char_w, button_h)
 
     def _sync(self) -> bool:
