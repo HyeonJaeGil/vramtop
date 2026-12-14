@@ -12,7 +12,7 @@ import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk
+from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import APP_ID, __version__
 from .config import Config, Host, load_state, save_config, save_state
@@ -63,6 +63,92 @@ def _status_icon(state: str) -> Gio.Icon:
     return Gio.BytesIcon.new(GLib.Bytes.new(png.getvalue()))
 
 
+class TabHover:
+    """Summary of the tab under the pointer, so servers can be checked without switching.
+
+    A plain GTK tooltip takes half a second to appear and goes away again when its text
+    is updated, so this is a popover driven by the pointer instead. It shows at once,
+    stays for as long as the pointer rests on the tab, moves at once to another tab, and
+    lingers for a moment when the pointer drifts off the tab bar.
+    """
+
+    LINGER_MS = 400
+
+    def __init__(self, win: Window, bar: Adw.TabBar):
+        self.win = win
+        self.bar = bar
+        self.tab: HostTab | None = None
+        self._timer = 0
+        self.label = Gtk.Label(use_markup=True)
+        self.popover = Gtk.Popover(
+            child=self.label,
+            autohide=False,  # never takes focus or clicks away from the window
+            can_focus=False,
+            can_target=False,
+            position=Gtk.PositionType.BOTTOM,
+        )
+        self.popover.set_parent(bar)
+        motion = Gtk.EventControllerMotion()
+        motion.connect("motion", self._on_motion)
+        motion.connect("leave", self._on_leave)
+        bar.add_controller(motion)
+
+    def update(self, tab: HostTab, state: HostState) -> None:
+        """New data for `tab`: refresh the popover if it is the one being shown."""
+        if tab is self.tab:
+            self.label.set_markup(tooltip(state))
+
+    def _on_motion(self, _controller, x: float, y: float) -> None:
+        widget = self.bar.pick(x, y, Gtk.PickFlags.DEFAULT)
+        while widget and widget.get_css_name() != "tab":
+            widget = widget.get_parent()
+        tab = None
+        if widget:
+            widget.set_has_tooltip(False)  # libadwaita's own tooltip would repeat the title
+            page = widget.get_property("page")
+            tab = next((t for t in self.win.tab_list if t.page == page), None)
+        if not tab:
+            self._hide_later()
+            return
+        self._cancel()
+        if tab is not self.tab:
+            self.tab = tab
+            tab.refresh()
+            _ok, bounds = widget.compute_bounds(self.bar)
+            spot = Gdk.Rectangle()
+            spot.x, spot.y = int(bounds.get_x()), int(bounds.get_y())
+            spot.width, spot.height = int(bounds.get_width()), int(bounds.get_height())
+            self.popover.set_pointing_to(spot)
+            self.popover.popup()
+
+    def _on_leave(self, _controller) -> None:
+        # Out of the window altogether: gone at once. Still inside: linger briefly.
+        pointer = self.bar.get_display().get_default_seat().get_pointer()
+        inside = any(
+            surface and surface.get_device_position(pointer)[0]
+            for surface in (self.win.get_surface(), self.popover.get_surface())
+        )
+        if inside:
+            self._hide_later()
+        else:
+            self.hide()
+
+    def _hide_later(self) -> None:
+        if not self._timer and self.tab:
+            self._timer = GLib.timeout_add(self.LINGER_MS, self.hide)
+
+    def _cancel(self) -> None:
+        if self._timer:
+            GLib.source_remove(self._timer)
+            self._timer = 0
+
+    def hide(self) -> bool:
+        self._cancel()
+        self.tab = None
+        self.popover.popdown()
+        return GLib.SOURCE_REMOVE
+
+
 class HostTab:
     """One tab: a host (None = this computer), its session, its view and its tab page."""
 
@@ -109,7 +195,7 @@ class HostTab:
         self.view.update(state)
         self.page.set_title(state.name)
         self.page.set_icon(self.win.icons[s.state])
-        self.page.set_tooltip(tooltip(state))
+        self.win.hover.update(self, state)
 
     def _on_action(self, action: str) -> None:
         if action == "cores":
@@ -158,7 +244,10 @@ class Window(Adw.ApplicationWindow):
         self.toasts = Adw.ToastOverlay(child=self.tabs)
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(header)
-        box.append(Adw.TabBar(view=self.tabs, autohide=False))
+        bar = Adw.TabBar(view=self.tabs, autohide=False)
+        self.tab_list: list[HostTab] = []
+        self.hover = TabHover(self, bar)
+        box.append(bar)
         box.append(self.toasts)
         self.set_content(box)
 
@@ -283,6 +372,8 @@ class Window(Adw.ApplicationWindow):
         tab.session.stop()
         self.tab_list.remove(tab)
         self._save_hosts()
+        if self.hover.tab is tab:
+            self.hover.hide()
         self._closing = tab.page
         self.tabs.close_page(tab.page)
 

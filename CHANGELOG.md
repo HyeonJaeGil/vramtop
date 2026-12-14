@@ -6,8 +6,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The tab summary appears as soon as the pointer is on a tab, stays while it rests
+  there, and lingers briefly when the pointer leaves the tab bar.
+
 ### Fixed
 
+- Settings are flushed to disk before they replace the old file, so a power cut cannot
+  leave an empty config.json.
 - The window size and last tab are also saved when the app is ended by a signal,
   for example at logout.
 
