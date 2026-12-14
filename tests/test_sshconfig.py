@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from vramtop.sshconfig import host_aliases
+from vramtop.sshconfig import default_files, host_aliases
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -12,6 +12,21 @@ def test_aliases_with_include_and_without_patterns():
     assert names == ["lab-a100", "gpu-box", "storage", "quoted", "second alias", "lowercase"]
     assert dict(aliases)["lab-a100"].endswith("config.d/lab.conf")
     assert dict(aliases)["storage"].endswith("fixtures/ssh_config")
+
+
+def test_default_files_cover_the_usual_directories(tmp_path):
+    for name in (".ssh/config", ".ssh/config.d/lab.conf", ".ssh/conf.d/work", ".ssh/conf.d/old~"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(f"Host {Path(name).name.replace('.', '-')}\n")
+    files = default_files(tmp_path)
+    assert [str(f.relative_to(tmp_path)) for f in files[:3]] == [
+        ".ssh/config",
+        ".ssh/config.d/lab.conf",
+        ".ssh/conf.d/work",
+    ]
+    assert Path("/etc/ssh/ssh_config") in files
+    assert not any(f.name == "old~" for f in files)
+    assert [name for name, _ in host_aliases(files[:3])] == ["config", "lab-conf", "work"]
 
 
 def test_missing_file_is_not_an_error():

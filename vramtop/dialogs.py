@@ -42,7 +42,8 @@ class ServerDialog(Adw.Window):
         self.name = Gtk.Entry(text=host.name if host else "")
         self.target = Gtk.Entry(text=host.target if host else "")
         self.target.add_css_class("server-target")
-        self.target.set_completion(self._alias_completion())
+        aliases = host_aliases()
+        self.target.set_completion(self._alias_completion(aliases))
         self.target.connect("changed", self._on_target_changed)
         self.port = Gtk.Entry(
             text=str(host.port) if host and host.port else "",
@@ -59,7 +60,12 @@ class ServerDialog(Adw.Window):
         group = Adw.PreferencesGroup()
         rows = [
             ("Name", "", self.name, None),
-            ("SSH target", "Host alias from your SSH config, or user@host", self.target, None),
+            (
+                "SSH target",
+                "Host alias from your SSH config, or user@host",
+                self.target,
+                self._alias_picker(aliases),
+            ),
             ("Port", "", self.port, None),
             ("Key file", "", self.key, browse),
         ]
@@ -112,17 +118,62 @@ class ServerDialog(Adw.Window):
         self._on_target_changed(self.target)
         self.set_focus(self.target)
 
-    def _alias_completion(self) -> Gtk.EntryCompletion:
+    def _alias_completion(self, aliases: list[tuple[str, str]]) -> Gtk.EntryCompletion:
         """Suggest Host aliases from the SSH config, with the file each one comes from."""
         store = Gtk.ListStore(str, str)
-        for alias, path in host_aliases():
+        for alias, path in aliases:
             store.append([alias, path])
         completion = Gtk.EntryCompletion(model=store, minimum_key_length=0)
         completion.set_text_column(0)
+        # Match anywhere in the alias: "71" finds "server71".
+        completion.set_match_func(
+            lambda _completion, key, row: key.strip().lower() in store[row][0].lower()
+        )
         source = Gtk.CellRendererText(xalign=1, foreground="#888888", scale=0.9)
         completion.pack_end(source, True)
         completion.add_attribute(source, "text", 1)
         return completion
+
+    def _alias_picker(self, aliases: list[tuple[str, str]]) -> Gtk.MenuButton | None:
+        """A button that lists every alias found, to pick one without typing."""
+        if not aliases:
+            return None
+        rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        for alias, path in aliases:
+            line = Gtk.Box(spacing=24)
+            name = Gtk.Label(label=alias, xalign=0, hexpand=True)
+            name.add_css_class("server-target")
+            source = Gtk.Label(label=path, xalign=1)
+            source.add_css_class("dim-label")
+            line.append(name)
+            line.append(source)
+            row = Gtk.ListBoxRow(child=line)
+            row.alias = alias
+            rows.append(row)
+        scroll = Gtk.ScrolledWindow(
+            child=rows,
+            hscrollbar_policy=Gtk.PolicyType.NEVER,
+            propagate_natural_height=True,
+            max_content_height=320,
+        )
+        popover = Gtk.Popover(child=scroll)
+        button = Gtk.MenuButton(
+            icon_name="pan-down-symbolic",
+            popover=popover,
+            valign=Gtk.Align.CENTER,
+            tooltip_text="Hosts from your SSH config",
+        )
+
+        def picked(_rows, row):
+            popover.popdown()
+            self.target.set_text(row.alias)
+            if not self.name.get_text().strip():
+                self.name.set_text(row.alias)
+            self.target.grab_focus()
+            self.target.set_position(-1)
+
+        rows.connect("row-activated", picked)
+        return button
 
     def _on_target_changed(self, entry: Gtk.Entry) -> None:
         self.confirm.set_sensitive(bool(entry.get_text().strip()))

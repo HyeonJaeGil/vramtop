@@ -15,6 +15,7 @@ tabbar tab .tab-close-button {
 
 /* SSH targets are monospace: the entry in the dialog, the subtitle in Preferences. */
 entry.server-target,
+label.server-target,
 row.server-target .subtitle {
   font-family: monospace;
 }

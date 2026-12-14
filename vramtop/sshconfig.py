@@ -49,6 +49,21 @@ def host_aliases(files: list[Path] | None = None) -> list[tuple[str, str]]:
                     for name in sorted(glob.glob(str(full if full.is_absolute() else base / full))):
                         read(Path(name), base)
 
-    for path in files or [home / ".ssh/config", Path("/etc/ssh/ssh_config")]:
+    for path in files or default_files(home):
         read(path, path.parent)
     return list(found.items())
+
+
+def default_files(home: Path) -> list[Path]:
+    """The usual places for SSH client configuration, most specific first.
+
+    ssh itself reads only the first file of each pair, and the directories only where that
+    file has an Include for them. The directories are searched anyway: a host kept there is
+    most likely one the user wants to see, and the list shows which file it came from.
+    """
+    paths = [home / ".ssh/config"]
+    for pattern in (".ssh/config.d/*", ".ssh/conf.d/*"):
+        paths += sorted(home.glob(pattern))
+    paths.append(Path("/etc/ssh/ssh_config"))
+    paths += sorted(Path("/etc/ssh/ssh_config.d").glob("*.conf"))
+    return [path for path in paths if not path.name.endswith(("~", ".bak", ".swp"))]
