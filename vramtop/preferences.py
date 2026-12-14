@@ -114,19 +114,4 @@ class Preferences(Adw.PreferencesWindow):
         self.win.edit_host(tab, parent=self)
 
     def _remove(self, _button, tab) -> None:
-        dialog = Gtk.MessageDialog(
-            transient_for=self,
-            modal=True,
-            message_type=Gtk.MessageType.QUESTION,
-            text=f"Remove {tab.host.name}?",
-        )
-        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
-        dialog.add_button("Remove", Gtk.ResponseType.ACCEPT).add_css_class("destructive-action")
-
-        def answered(dialog, response):
-            dialog.destroy()
-            if response == Gtk.ResponseType.ACCEPT:
-                self.win.remove_host(tab)
-
-        dialog.connect("response", answered)
-        dialog.present()
+        self.win.confirm_remove(tab, parent=self)

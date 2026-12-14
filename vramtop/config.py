@@ -25,7 +25,7 @@ def _default_shortcuts() -> dict[str, list[str]]:
 
 @dataclass
 class Config:
-    interval_seconds: int = 2
+    interval_seconds: int = 1
     cores_shown: int = 16
     shortcuts: dict[str, list[str]] = field(default_factory=_default_shortcuts)
     hosts: list[Host] = field(default_factory=list)
@@ -60,7 +60,7 @@ def _clamp(value, low: int, high: int) -> int:
 
 def _from_json(data: dict) -> Config:
     cfg = Config(
-        interval_seconds=_clamp(data.get("interval_seconds", 2), 1, 10),
+        interval_seconds=_clamp(data.get("interval_seconds", 1), 1, 10),
         cores_shown=_clamp(data.get("cores_shown", 16), 4, 256),
     )
     for key, accels in data.get("shortcuts", {}).items():

@@ -239,6 +239,13 @@ class Window(Adw.ApplicationWindow):
         self.tabs = Adw.TabView(vexpand=True)
         self.tabs.connect("close-page", self._on_close_page)
         self.tabs.connect("page-reordered", self._on_reordered)
+        self.tabs.connect("setup-menu", self._on_tab_menu)
+        tab_menu = Gio.Menu()
+        tab_menu.append("Edit…", "win.tab-edit")
+        tab_menu.append("Reconnect", "win.tab-reconnect")
+        tab_menu.append("Remove", "win.tab-remove")
+        self.tabs.set_menu_model(tab_menu)
+        self._menu_tab: HostTab | None = None  # the tab that was right-clicked
         self._closing = None
         self._reorder_queued = False
         self._preferences: Preferences | None = None
@@ -259,6 +266,9 @@ class Window(Adw.ApplicationWindow):
             "preferences": self._show_preferences,
             "shortcuts": self._show_shortcuts,
             "about": self._show_about,
+            "tab-edit": lambda: self.edit_host(self._menu_tab),
+            "tab-reconnect": lambda: self._menu_tab.session.reconnect(),
+            "tab-remove": lambda: self.confirm_remove(self._menu_tab),
             "next-tab": lambda: self._select(self._position() + 1),
             "prev-tab": lambda: self._select(self._position() - 1),
         }
@@ -274,6 +284,7 @@ class Window(Adw.ApplicationWindow):
         # Local is always the first tab; servers follow in config order. Every tab keeps
         # collecting while hidden, so switching shows current values at once.
         self.tab_list = [HostTab(self, None)] + [HostTab(self, host) for host in config.hosts]
+        GLib.idle_add(self._mark_local_tab, bar)
         self._select(min(saved("tab", 0), len(self.tab_list) - 1))
 
         GLib.timeout_add_seconds(1, self._tick)
@@ -316,9 +327,40 @@ class Window(Adw.ApplicationWindow):
             tab.view.area.queue_draw()
 
     def _on_close_page(self, view, page) -> bool:
-        # Tabs only go away when their server is removed.
+        # A tab only goes away when its server is removed, so its close button asks first.
         view.close_page_finish(page, page == self._closing)
+        if page != self._closing:
+            self.confirm_remove(self._tab_of(page))
         return True
+
+    def _tab_of(self, page) -> HostTab | None:
+        return next((tab for tab in self.tab_list if tab.page == page), None)
+
+    def _on_tab_menu(self, _view, page) -> None:
+        """A tab was right-clicked (page is None when the menu closes again)."""
+        if page:
+            self._menu_tab = self._tab_of(page)
+            for name in ("tab-edit", "tab-remove"):  # not for Local
+                self.lookup_action(name).set_enabled(bool(self._menu_tab.host))
+
+    def _mark_local_tab(self, bar: Adw.TabBar) -> bool:
+        """Give Local's tab a CSS class: it cannot be removed, so it shows no close button.
+
+        ponytail: walks the tab bar's widgets, as libadwaita 1.1 has no per-page switch for
+        the close button. If a later version renames the "tab" node, Local merely shows a
+        close button that does nothing.
+        """
+        todo = [bar]
+        while todo:
+            widget = todo.pop()
+            if widget.get_css_name() == "tab":
+                if widget.get_property("page") == self.tab_list[0].page:
+                    widget.add_css_class("local")
+            child = widget.get_first_child()
+            while child:
+                todo.append(child)
+                child = child.get_next_sibling()
+        return GLib.SOURCE_REMOVE
 
     def _on_reordered(self, *_args) -> None:
         # Moving a page from inside this signal leaves the tab bar out of step with the
@@ -375,6 +417,27 @@ class Window(Adw.ApplicationWindow):
                 tab.restart()
 
             ServerDialog(parent or self, tab.host, done).present()
+
+    def confirm_remove(self, tab: HostTab | None, parent: Gtk.Window | None = None) -> None:
+        if not tab or not tab.host:  # Local cannot be removed
+            return
+        dialog = Gtk.MessageDialog(
+            transient_for=parent or self,
+            modal=True,
+            message_type=Gtk.MessageType.QUESTION,
+            text=f"Remove {tab.host.name}?",
+            secondary_text="Only the tab goes away. Nothing changes on the server.",
+        )
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Remove", Gtk.ResponseType.ACCEPT).add_css_class("destructive-action")
+
+        def answered(dialog, response):
+            dialog.destroy()
+            if response == Gtk.ResponseType.ACCEPT and tab in self.tab_list:
+                self.remove_host(tab)
+
+        dialog.connect("response", answered)
+        dialog.present()
 
     def remove_host(self, tab: HostTab) -> None:
         tab.session.stop()

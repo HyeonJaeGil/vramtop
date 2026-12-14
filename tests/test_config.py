@@ -17,7 +17,7 @@ def test_missing_file_is_created_with_defaults():
     assert (cfg, recovered) == (Config(), False)
     data = json.loads(config.config_path().read_text())
     assert data["version"] == 1
-    assert data["interval_seconds"] == 2
+    assert data["interval_seconds"] == 1
     assert data["cores_shown"] == 16
     assert data["shortcuts"]["next_tab"] == ["<Control>Right", "<Control>Page_Down"]
     assert data["hosts"] == []
