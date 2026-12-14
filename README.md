@@ -23,7 +23,3 @@ config show up as suggestions. Right-click a tab to edit or remove it.
 
 Closing the window hides it and keeps vramtop running. Launch it again to
 show the window. Use `Ctrl+Q` or Quit in the menu to exit.
-
-## License
-
-[MIT](LICENSE)
