@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+dist/
+tabtop/_version.py
+debian/changelog
+debian/.debhelper/
+debian/tabtop/
+debian/tabtop.substvars
+debian/tabtop.*.debhelper
+debian/debhelper-build-stamp
+debian/files

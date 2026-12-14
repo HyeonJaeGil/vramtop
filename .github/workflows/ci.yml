@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+# Every job runs inside ubuntu:22.04, the oldest supported release, so the
+# result does not depend on what the runner image happens to ship.
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y --no-install-recommends python3-pip make
+      - run: pip install ruff==0.17.7
+      - run: make lint
+
+  test:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: apt-get update && apt-get install -y --no-install-recommends python3-pytest make
+      - run: make test
