@@ -154,9 +154,12 @@ class Session:
             self._proc = None
             self._cancel.cancel()
             lines = [line.strip() for line in self._stderr if line.strip()]
-            program = "ssh" if self.host else "sh"
-            error = lines[-1] if lines else f"{program} ended unexpectedly"
-            self._fail(error, "noproc" if self._noproc else classify("\n".join(lines)))
+            if self._noproc:  # the collector said so itself; ssh printed nothing
+                self._fail("The server has no /proc/stat to read.", "noproc")
+            else:
+                program = "ssh" if self.host else "sh"
+                error = lines[-1] if lines else f"{program} ended unexpectedly"
+                self._fail(error, classify("\n".join(lines)))
         return GLib.SOURCE_REMOVE
 
     def _fail(self, error: str, kind: str) -> None:
