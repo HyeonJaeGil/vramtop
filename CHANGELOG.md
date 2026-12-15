@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Cancel on the password prompt now ends that server's login instead of the prompt
   coming straight back.
+- A wrong password entered three times now stops with an authentication error instead
+  of being retried forever: ssh's "Permission denied" was lost to endless empty reads
+  once ssh had exited.
 
 ## [1.0.1] - 2026-12-15
 

@@ -22,6 +22,8 @@ SCRIPT = Path(__file__).with_name("collector.sh").read_bytes()
 broker = None
 
 MAX_STDERR_LINES = 200
+READ_CHUNK = 4096
+MAX_LINE_BYTES = 64 * 1024  # longer lines are cut; `ps -ww` lines can be long
 
 BATCH = ["-o", "BatchMode=yes"]
 SSH_OPTIONS = [
@@ -173,21 +175,36 @@ class Session:
         self.start()
 
     def _read_lines(self, proc, stream, handler) -> None:
-        from gi.repository import Gio, GLib
+        from gi.repository import GLib
 
-        data = Gio.DataInputStream.new(stream)
+        # Chunks, not DataInputStream.read_line: from Python that returns b"" both for an
+        # empty line and at end of stream, so a finished process fed endless empty lines.
+        # An empty chunk is end of stream and nothing else. Bytes are decoded leniently:
+        # process command lines from `ps` need not be UTF-8.
+        pending = b""
+        cancel = self._cancel  # this attempt's, even after a reconnect replaced it
 
         def done(source, result):
+            nonlocal pending
             try:
-                line, _length = source.read_line_finish(result)
+                chunk = source.read_bytes_finish(result).get_data() or b""
             except GLib.Error:
                 return  # cancelled
-            if line is None or proc is not self._proc:
-                return  # end of stream, or a stopped process
-            handler(line.decode(errors="replace"))
-            source.read_line_async(GLib.PRIORITY_DEFAULT, self._cancel, done)
+            if proc is not self._proc:
+                return  # a stopped process
+            if not chunk:  # end of stream
+                if pending:
+                    handler(pending.decode(errors="replace"))
+                return
+            *lines, pending = (pending + chunk).split(b"\n")
+            pending = pending[:MAX_LINE_BYTES]  # a line with no end must not grow forever
+            for line in lines:
+                handler(line.decode(errors="replace"))
+                if proc is not self._proc:
+                    return  # the handler stopped or restarted the session
+            source.read_bytes_async(READ_CHUNK, GLib.PRIORITY_DEFAULT, cancel, done)
 
-        data.read_line_async(GLib.PRIORITY_DEFAULT, self._cancel, done)
+        stream.read_bytes_async(READ_CHUNK, GLib.PRIORITY_DEFAULT, cancel, done)
 
     def _on_stdout(self, line: str) -> None:
         if line.rstrip("\r\n") == "@@NOPROC":
