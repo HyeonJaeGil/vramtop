@@ -28,4 +28,5 @@ Open vramtop and click `+` to add a server. `Host` aliases from your SSH
 config show up as suggestions. Right-click a tab to edit or remove it.
 
 Closing the window hides it and keeps vramtop running. Launch it again to
-show the window. Use `Ctrl+Q` or Quit in the menu to exit.
+show the window, or use the vramtop icon in the top bar. Use `Ctrl+Q` or Quit in
+the menu to exit.

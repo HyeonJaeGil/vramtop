@@ -20,6 +20,7 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 from . import APP_ID, session
 from .askpass import Broker, open_keyring, storable
 from .config import load_config
+from .tray import Tray
 from .window import Window, shortcuts
 
 
@@ -33,6 +34,7 @@ class App(Adw.Application):
         self._quitting = False
         self._signal_sources: list[int] = []
         self._orig_excepthook = None
+        self._tray: Tray | None = None
 
     def do_startup(self):
         Adw.Application.do_startup(self)
@@ -49,6 +51,15 @@ class App(Adw.Application):
         quit_action = Gio.SimpleAction.new("quit", None)
         quit_action.connect("activate", self._on_quit)
         self.add_action(quit_action)
+        connection = self.get_dbus_connection()
+        if connection:
+            self._tray = Tray(
+                connection,
+                f"{APP_ID}-symbolic",  # one colour, recoloured to suit the top bar
+                self.activate,
+                self._show_preferences,
+                self._on_quit,
+            )
         # Logging out or `kill` ends the app with a signal: close properly then too.
         for number in (signal.SIGTERM, signal.SIGINT):
             self._signal_sources.append(
@@ -59,6 +70,9 @@ class App(Adw.Application):
         for source in self._signal_sources:
             GLib.source_remove(source)
         self._signal_sources.clear()
+        if self._tray:
+            self._tray.close()
+            self._tray = None
         if self._orig_excepthook is not None:
             sys.excepthook = self._orig_excepthook
             self._orig_excepthook = None
@@ -121,6 +135,11 @@ class App(Adw.Application):
         dialog.connect("destroy", lambda _dialog: finish(None))
         dialog.present()
         entry.grab_focus()
+
+    def _show_preferences(self) -> None:
+        self.activate()
+        win = next(w for w in self.get_windows() if isinstance(w, Window))
+        win.lookup_action("preferences").activate(None)
 
     def _on_quit(self, *_args) -> None:
         for window in self.get_windows():

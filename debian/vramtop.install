@@ -2,4 +2,5 @@ vramtop usr/lib/python3/dist-packages
 bin/vramtop usr/bin
 data/io.github.HyeonJaeGil.vramtop.desktop usr/share/applications
 data/io.github.HyeonJaeGil.vramtop.svg usr/share/icons/hicolor/scalable/apps
+data/io.github.HyeonJaeGil.vramtop-symbolic.svg usr/share/icons/hicolor/symbolic/apps
 data/io.github.HyeonJaeGil.vramtop.metainfo.xml usr/share/metainfo
