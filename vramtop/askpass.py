@@ -108,8 +108,12 @@ class Keyring:
         )  # fmt: skip
 
     def clear(self, target: str) -> None:
-        self._secret.password_clear(self._schema, {"target": target}, None,
-                                    self._finisher(self._secret.password_clear_finish))
+        self._secret.password_clear(
+            self._schema,
+            {"target": target},
+            None,
+            self._finisher(self._secret.password_clear_finish),
+        )
 
     @staticmethod
     def _finisher(finish):
