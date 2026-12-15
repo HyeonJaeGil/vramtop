@@ -128,3 +128,53 @@ def test_cancel_ends_the_attempt_instead_of_letting_ssh_ask_again():
     broker.ask(run, PASSWORD, "", replies.append)  # ssh retries with an empty password
     assert replies == [None, None]
     assert len(shown) == 1 and owner.cancelled == 1
+
+
+class FakeKeyring:
+    def __init__(self, stored=None):
+        self.stored = dict(stored or {})
+
+    def lookup(self, key, done):
+        done(self.stored.get(key))
+
+    def store(self, key, value):
+        self.stored[key] = value
+
+    def clear(self, target):
+        self.stored = {k: v for k, v in self.stored.items() if k[0] != target}
+
+
+def test_remembered_password_is_stored_and_used_after_restart():
+    keyring = FakeKeyring()
+    replies = []
+    broker = Broker(lambda name, prompt, done, owner=None: done("secret", True), keyring)
+    run, _ = broker.begin("gpu-box", "GPU box")
+    broker.ask(run, PASSWORD, "", replies.append)
+    assert keyring.stored == {("gpu-box", PASSWORD): "secret"}
+
+    shown = []
+    restarted = Broker(lambda *args: shown.append(args), keyring)  # a new app run
+    run, _ = restarted.begin("gpu-box", "GPU box")
+    restarted.ask(run, PASSWORD, "", replies.append)
+    assert replies == ["secret", "secret"] and shown == []
+
+
+def test_unticked_answer_and_auth_failure_clear_the_keyring():
+    keyring = FakeKeyring({("gpu-box", PASSWORD): "old"})
+    replies = []
+    broker = Broker(lambda name, prompt, done, owner=None: done("new"), keyring)
+    run, _ = broker.begin("gpu-box", "GPU box")
+    broker.ask(run, PASSWORD, "", replies.append)  # "old" from the keyring
+    broker.ask(run, PASSWORD, "", replies.append)  # refused: the user types "new", unticked
+    assert replies == ["old", "new"] and keyring.stored == {}
+    keyring.stored[("gpu-box", PASSWORD)] = "x"
+    broker.forget("gpu-box")
+    assert keyring.stored == {}
+
+
+def test_verification_codes_never_reach_the_keyring():
+    keyring = FakeKeyring()
+    broker = Broker(lambda name, prompt, done, owner=None: done("123456", True), keyring)
+    run, _ = broker.begin("gpu-box", "GPU box")
+    broker.ask(run, "Verification code: ", "", [].append)
+    assert keyring.stored == {}

@@ -3,7 +3,8 @@
 ssh runs the program named in SSH_ASKPASS whenever it needs input. That program is a few
 lines of Python written to a private directory at startup; it passes the question to the app
 over a Unix socket and prints the reply. Passwords and passphrases are kept in memory until
-the app quits, so a reconnect does not ask again. Nothing is written to disk.
+the app quits, so a reconnect does not ask again. Only when the user ticks "Remember" does one
+go further: into the desktop keyring (libsecret), never into a file of ours.
 
 Host key questions are always refused: vramtop never accepts a host key for the user.
 The app supplies the function that shows the prompt. GLib is imported only to serve the
@@ -64,11 +65,77 @@ class _Run:
     answered: set[str] = field(default_factory=set)  # prompts already answered in this attempt
 
 
+def rememberable(prompt: str) -> bool:
+    """A verification code is good once, so only passwords and passphrases are kept."""
+    return bool(re.search("password|passphrase", prompt, re.IGNORECASE))
+
+
+class Keyring:
+    """The desktop keyring through libsecret. Every call is async: a locked keyring may
+    show its own unlock prompt, and the main loop must not wait for it."""
+
+    def __init__(self, schema_name: str):
+        import gi
+
+        gi.require_version("Secret", "1")
+        from gi.repository import Secret
+
+        self._secret = Secret
+        attr = Secret.SchemaAttributeType.STRING
+        self._schema = Secret.Schema.new(
+            schema_name, Secret.SchemaFlags.NONE, {"target": attr, "prompt": attr}
+        )
+
+    @staticmethod
+    def _attrs(key: tuple[str, str]) -> dict[str, str]:
+        return {"target": key[0], "prompt": key[1]}
+
+    def lookup(self, key: tuple[str, str], done) -> None:
+        def finished(_source, result):
+            try:
+                value = self._secret.password_lookup_finish(result)
+            except Exception:  # no keyring service, or the user refused to unlock it
+                value = None
+            done(value)
+
+        self._secret.password_lookup(self._schema, self._attrs(key), None, finished)
+
+    def store(self, key: tuple[str, str], value: str) -> None:
+        label = f"vramtop: {key[0]}"
+        self._secret.password_store(
+            self._schema, self._attrs(key), self._secret.COLLECTION_DEFAULT, label, value,
+            None, self._finisher(self._secret.password_store_finish),
+        )  # fmt: skip
+
+    def clear(self, target: str) -> None:
+        self._secret.password_clear(self._schema, {"target": target}, None,
+                                    self._finisher(self._secret.password_clear_finish))
+
+    @staticmethod
+    def _finisher(finish):
+        def finished(_source, result):
+            try:
+                finish(result)
+            except Exception:
+                pass  # best effort: worst case the user is asked again
+
+        return finished
+
+
+def open_keyring(schema_name: str) -> Keyring | None:
+    try:
+        return Keyring(schema_name)
+    except (ImportError, ValueError):  # gir1.2-secret-1 is not installed
+        return None
+
+
 class Broker:
-    def __init__(self, prompt_user):
+    def __init__(self, prompt_user, keyring=None):
         # prompt_user(host name, ssh's prompt, done, owner): show the prompt, then call
-        # done(answer) or done(None) when the user cancels.
+        # done(answer, remember) or done(None) when the user cancels.
         self.prompt_user = prompt_user
+        self.keyring = keyring  # lookup(key, done), store(key, value), clear(target)
+        self._looked_up: set[tuple[str, str]] = set()  # keys already asked of the keyring
         self._answers: dict[tuple[str, str], str] = {}  # (target, prompt) -> answer; memory only
         self._runs: dict[str, _Run] = {}
         self._queue: deque = deque()
@@ -182,6 +249,9 @@ class Broker:
     def forget(self, target: str) -> None:
         """Authentication failed: what is remembered for this host is wrong."""
         self._answers = {key: a for key, a in self._answers.items() if key[0] != target}
+        self._looked_up = {key for key in self._looked_up if key[0] != target}
+        if self.keyring:
+            self.keyring.clear(target)
 
     # Answering.
 
@@ -194,6 +264,21 @@ class Broker:
             reply("")
             return
         key = (run.target, prompt)
+        if (
+            self.keyring
+            and key not in self._answers
+            and key not in self._looked_up
+            and rememberable(prompt)
+        ):
+            self._looked_up.add(key)  # once per app run: a refused one is not fetched again
+
+            def found(value: str | None) -> None:
+                if value is not None:
+                    self._answers[key] = value
+                self.ask(run_id, prompt, kind, reply)
+
+            self.keyring.lookup(key, found)
+            return
         if key in self._answers and prompt not in run.answered:
             run.answered.add(prompt)
             reply(self._answers[key])
@@ -216,16 +301,16 @@ class Broker:
             return
         self._busy = True
 
-        def done(answer: str | None) -> None:
+        def done(answer: str | None, remember: bool = False) -> None:
             self._busy = False
-            # A verification code is good once, so only these two are worth remembering.
-            if (
-                answer is not None
-                and run_id in self._runs
-                and re.search("password|passphrase", key[1], re.IGNORECASE)
-            ):
+            if answer is not None and run_id in self._runs and rememberable(key[1]):
                 self._answers[key] = answer
                 run.answered.add(key[1])
+                if self.keyring:
+                    if remember:
+                        self.keyring.store(key, answer)
+                    else:  # a new answer without Remember: an old stored one is stale
+                        self.keyring.clear(key[0])
             reply(answer)
             if answer is None and run_id in self._runs and run.owner:
                 run.owner.login_cancelled()  # ends the run, dropping its queued prompts

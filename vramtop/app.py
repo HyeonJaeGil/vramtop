@@ -18,7 +18,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import APP_ID, session
-from .askpass import Broker
+from .askpass import Broker, open_keyring, rememberable
 from .config import load_config
 from .window import Window, shortcuts
 
@@ -46,7 +46,7 @@ class App(Adw.Application):
                 display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
             )
         Gtk.Window.set_default_icon_name(APP_ID)
-        session.broker = Broker(self._prompt)
+        session.broker = Broker(self._prompt, open_keyring(APP_ID))
         session.broker.serve()
         quit_action = Gio.SimpleAction.new("quit", None)
         quit_action.connect("activate", self._on_quit)
@@ -91,6 +91,10 @@ class App(Adw.Application):
         )
         entry = Gtk.PasswordEntry(show_peek_icon=True, activates_default=True)
         dialog.get_message_area().append(entry)
+        remember = None
+        if session.broker and session.broker.keyring and rememberable(prompt):
+            remember = Gtk.CheckButton(label="Remember in the keyring")
+            dialog.get_message_area().append(remember)
         remove = REMOVE if isinstance(parent, Window) and parent.tab_of(owner) else None
         if remove:
             dialog.add_button("Remove Server", remove).add_css_class("destructive-action")
@@ -104,7 +108,7 @@ class App(Adw.Application):
             if settled:
                 return
             settled = True
-            done(answer)
+            done(answer, bool(remember and remember.get_active()))
 
         def answered(dialog, response):
             text = entry.get_text()

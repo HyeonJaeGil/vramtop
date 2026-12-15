@@ -8,7 +8,9 @@ A simple GPU monitor that watches all your machines from one window.
 - vramtop uses the `ssh` program on your computer.
 - You can connect to a server with an SSH key, `ssh-agent`, a password, or a
   2FA code.
-- vramtop does not store passwords or passphrases on disk.
+- vramtop stores a password or passphrase only when you tick "Remember", and
+  then only in the system keyring. An SSH key (`ssh-copy-id user@server`) is
+  better still: vramtop then never asks.
 - vramtop runs `nvidia-smi` on each machine to get the GPU data. Therefore, it
   shows only NVIDIA GPUs.
 - vramtop only reads data. It does not install software on the servers.

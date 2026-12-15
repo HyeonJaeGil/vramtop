@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- "Remember in the keyring" option on the password prompt: the password or passphrase is
+  kept in the desktop keyring (libsecret) and used after a restart. Cleared when the
+  server rejects it or is removed.
+- Remove Server button on the password prompt.
+
+### Fixed
+
+- Cancel on the password prompt now ends that server's login instead of the prompt
+  coming straight back.
+
 ## [1.0.1] - 2026-12-15
 
 ### Fixed
