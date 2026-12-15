@@ -153,10 +153,7 @@ class Session:
                 self._exit_timer = 0
         if self._cancel:
             self._cancel.cancel()
-        if self._run and self._active_broker:
-            self._active_broker.end(self._run)
-            self._run = ""
-            self._active_broker = None
+        self._end_run()
         if self._proc:
             self._proc.send_signal(signal.SIGTERM)
             self._proc = None
@@ -212,8 +209,11 @@ class Session:
             return
         sample = self._parser.feed(line)
         if sample:
-            if self.state != "connected" and self._run and self._active_broker:
-                self._active_broker.confirm(self._run)  # logged in: answers were right
+            if self._run and self._active_broker:
+                # Logged in: the answers were right, and ssh will not ask again. Ending the
+                # attempt here keeps a later disconnect from being read as a refusal.
+                self._active_broker.confirm(self._run)
+                self._end_run()
             self.sample = sample
             self.sample_time = time.monotonic()
             self.state = "connected"
@@ -254,17 +254,31 @@ class Session:
                 self._fail(error, classify("\n".join(lines)))
         return GLib.SOURCE_REMOVE
 
+    def _end_run(self, forget: bool = False) -> bool:
+        """Close this attempt at the broker. Returns whether the user typed an answer."""
+        if not (self._run and self._active_broker):
+            return False
+        active = self._active_broker
+        typed = active.typed(self._run)
+        active.end(self._run)
+        if forget and self.host:
+            active.forget(self.host.login_id)
+        self._run = ""
+        self._active_broker = None
+        return typed
+
     def _fail(self, error: str, kind: str) -> None:
+        # ssh gives up after a few wrong passwords; the user should not see that limit.
+        # A refusal of what the user typed starts a new attempt, which asks again, until
+        # the user cancels. Each try is one the user made, as in a terminal.
+        typed = self._end_run(forget=kind == "auth")  # a refused answer is not resent
+        if kind == "auth" and typed:
+            self.start()
+            return
         self.state = "disconnected"
         self.error = error
         self.error_kind = kind
         self.retry_at = None
-        if self._run and self._active_broker:
-            self._active_broker.end(self._run)
-            if kind == "auth" and self.host:
-                self._active_broker.forget(self.host.login_id)
-            self._run = ""
-            self._active_broker = None
         if kind == "network":
             from gi.repository import GLib
 

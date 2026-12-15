@@ -230,3 +230,42 @@ def test_login_id_tells_ports_apart():
 
     assert Host("a", "me@box").login_id == "me@box"
     assert Host("b", "me@box", port=2222).login_id == "me@box:2222"
+
+
+def test_typed_tells_a_user_answer_from_a_remembered_one():
+    broker, _shown, replies = make(["secret"])
+    run, _ = broker.begin("gpu-box", "GPU box")
+    assert not broker.typed(run)
+    broker.ask(run, PASSWORD, "", replies.append)
+    assert broker.typed(run)
+    broker.end(run)
+    run, _ = broker.begin("gpu-box", "GPU box")
+    broker.ask(run, PASSWORD, "", replies.append)  # answered from memory
+    assert not broker.typed(run)
+
+
+def test_a_typed_key_passphrase_does_not_count_as_typed():
+    # ssh re-asks a wrong passphrase itself; a right one must not turn a publickey
+    # refusal into an endless "ask again".
+    broker, _shown, replies = make(["pass"])
+    run, _ = broker.begin("gpu-box", "GPU box")
+    broker.ask(run, "Enter passphrase for key '/home/me/.ssh/id_ed25519': ", "", replies.append)
+    assert not broker.typed(run)
+
+
+def test_retry_after_forget_does_not_ask_the_keyring_again():
+    class CountingKeyring(FakeKeyring):
+        lookups = 0
+
+        def lookup(self, key, done):
+            self.lookups += 1
+            super().lookup(key, done)
+
+    keyring = CountingKeyring()
+    broker = Broker(lambda name, prompt, done, owner=None: done("typo"), keyring)
+    for _ in range(3):
+        run, _ = broker.begin("gpu-box", "GPU box")
+        broker.ask(run, PASSWORD, "", [].append)
+        broker.end(run)
+        broker.forget("gpu-box")
+    assert keyring.lookups == 1

@@ -4,6 +4,23 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- A wrong password is asked for again until it is right or the prompt is cancelled;
+  ssh's limit of three tries per connection no longer shows as an error. Cancel stops
+  asking, and Reconnect on the tab asks again.
+- The password prompt has only Cancel and Connect: removing a server belongs to the
+  tab's close button and Preferences.
+
+### Fixed
+
+- A dropped connection after a successful login is no longer mistaken for a refused
+  password, which cleared the remembered one.
+- Retrying after a wrong password no longer asks the keyring again, so a locked keyring
+  does not prompt to unlock on every retry.
+
 ## [1.1.0] - 2026-12-15
 
 ### Added

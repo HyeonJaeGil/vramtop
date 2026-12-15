@@ -95,3 +95,32 @@ def test_read_lines_stops_when_the_handler_stops_the_session():
             s._proc = None
 
     assert _read_all(b"x\n@@END\nlate\n", on_line=stop_at_end) == ["x", "@@END"]
+
+
+def test_refused_typed_password_asks_again_instead_of_failing():
+    from vramtop.session import Session
+
+    class FakeBroker:  # end() drops the run, as the real one does
+        def __init__(self, typed):
+            self._typed = typed
+            self.forgotten = []
+
+        def typed(self, run_id):
+            return self._typed
+
+        def end(self, run_id):
+            self._typed = False
+
+        def forget(self, target):
+            self.forgotten.append(target)
+
+    for typed, restarted in ((True, True), (False, False)):
+        s = Session(Host("box", "me@box"), 1, lambda: None)
+        starts = []
+        s.start = lambda starts=starts: starts.append(1)
+        broker = FakeBroker(typed)
+        s._run, s._active_broker = "run", broker
+        s._fail("Permission denied (password).", "auth")
+        assert broker.forgotten == ["me@box"]
+        assert bool(starts) is restarted
+        assert (s.error_kind == "auth") is not restarted

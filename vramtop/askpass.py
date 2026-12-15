@@ -64,6 +64,7 @@ class _Run:
     owner: object = None  # the Session behind this attempt; told when the user cancels
     answered: set[str] = field(default_factory=set)  # prompts already answered in this attempt
     to_store: dict = field(default_factory=dict)  # keyring writes held until login succeeds
+    typed: bool = False  # the user typed an answer in this attempt
 
 
 def rememberable(prompt: str) -> bool:
@@ -152,6 +153,7 @@ class Broker:
         self.prompt_user = prompt_user
         self.keyring = keyring  # lookup(key, done), store(key, value), clear(target)
         self._looked_up: set[tuple[str, str]] = set()  # keys already asked of the keyring
+        self._forgets = 0  # bumped by forget(): a lookup that started before is stale
         self._answers: dict[tuple[str, str], str] = {}  # (target, prompt) -> answer; memory only
         self._runs: dict[str, _Run] = {}
         self._queue: deque = deque()
@@ -262,6 +264,11 @@ class Broker:
                     kept.append(item)
             self._queue = kept
 
+    def typed(self, run_id: str) -> bool:
+        """Did the user type an answer in this attempt? Then a refusal was a typo."""
+        run = self._runs.get(run_id)
+        return bool(run and run.typed)
+
     def confirm(self, run_id: str) -> None:
         """The login worked: keep what the user asked to remember."""
         run = self._runs.get(run_id)
@@ -274,7 +281,9 @@ class Broker:
     def forget(self, target: str) -> None:
         """Authentication failed: what is remembered for this host is wrong."""
         self._answers = {key: a for key, a in self._answers.items() if key[0] != target}
-        self._looked_up = {key for key in self._looked_up if key[0] != target}
+        # _looked_up is kept: a retry must not ask the keyring (and maybe its unlock
+        # prompt) again, nor race the clear below and get the refused password back.
+        self._forgets += 1
         if self.keyring:
             self.keyring.clear(target)
 
@@ -296,9 +305,10 @@ class Broker:
             and storable(prompt)
         ):
             self._looked_up.add(key)  # once per app run: a refused one is not fetched again
+            forgets = self._forgets
 
             def found(value: str | None) -> None:
-                if value is not None and key in self._looked_up:  # not forgotten meanwhile
+                if value is not None and forgets == self._forgets:  # not forgotten meanwhile
                     self._answers[key] = value
                 self.ask(run_id, prompt, kind, reply)
 
@@ -330,6 +340,10 @@ class Broker:
 
         def done(answer: str | None, remember: bool = False) -> None:
             self._busy = False
+            if answer is not None and run_id in self._runs:
+                # ssh re-asks a wrong key passphrase by itself; a right one says nothing
+                # about why the server then refused, so only other answers count.
+                run.typed = run.typed or "passphrase" not in key[1].lower()
             if answer is not None and run_id in self._runs and rememberable(key[1]):
                 self._answers[key] = answer
                 run.answered.add(key[1])
