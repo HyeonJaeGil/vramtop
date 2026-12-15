@@ -6,7 +6,7 @@ PASSWORD = "me@gpu-box's password: "
 def make(user_answers):
     shown, replies = [], []
 
-    def prompt_user(name, prompt, done):
+    def prompt_user(name, prompt, done, owner=None):
         shown.append((name, prompt))
         done(user_answers.pop(0))
 
@@ -84,7 +84,7 @@ def test_ending_run_drops_queued_prompt_and_skips_caching():
     pending = []
     replies_a, replies_b = [], []
 
-    def prompt_user(name, prompt, done):
+    def prompt_user(name, prompt, done, owner=None):
         pending.append((name, prompt, done))
 
     broker = Broker(prompt_user)
@@ -111,3 +111,20 @@ def test_ending_run_drops_queued_prompt_and_skips_caching():
 
     broker.close()
     broker.close()  # idempotent
+
+
+def test_cancel_ends_the_attempt_instead_of_letting_ssh_ask_again():
+    class Owner:
+        cancelled = 0
+
+        def login_cancelled(self):
+            self.cancelled += 1
+            broker.end(run)
+
+    owner = Owner()
+    broker, shown, replies = make([None])
+    run, _ = broker.begin("gpu-box", "GPU box", owner)
+    broker.ask(run, PASSWORD, "", replies.append)
+    broker.ask(run, PASSWORD, "", replies.append)  # ssh retries with an empty password
+    assert replies == [None, None]
+    assert len(shown) == 1 and owner.cancelled == 1

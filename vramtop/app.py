@@ -22,6 +22,8 @@ from .askpass import Broker
 from .config import load_config
 from .window import Window, shortcuts
 
+REMOVE = 1  # password prompt response: remove this server's tab
+
 
 class App(Adw.Application):
     def __init__(self, smoke: bool = False):
@@ -70,7 +72,7 @@ class App(Adw.Application):
             session.broker = None
         Adw.Application.do_shutdown(self)
 
-    def _prompt(self, name: str, prompt: str, done) -> None:
+    def _prompt(self, name: str, prompt: str, done, owner=None) -> None:
         """ssh wants a password, a key passphrase or a verification code for a server."""
         parent = self.get_active_window()
         if not parent or not parent.get_visible():
@@ -89,6 +91,9 @@ class App(Adw.Application):
         )
         entry = Gtk.PasswordEntry(show_peek_icon=True, activates_default=True)
         dialog.get_message_area().append(entry)
+        remove = REMOVE if isinstance(parent, Window) and parent.tab_of(owner) else None
+        if remove:
+            dialog.add_button("Remove Server", remove).add_css_class("destructive-action")
         dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
         dialog.add_button("Connect", Gtk.ResponseType.ACCEPT).add_css_class("suggested-action")
         dialog.set_default_response(Gtk.ResponseType.ACCEPT)
@@ -105,6 +110,8 @@ class App(Adw.Application):
             text = entry.get_text()
             dialog.destroy()
             finish(text if response == Gtk.ResponseType.ACCEPT else None)
+            if remove and response == remove:
+                parent.confirm_remove(parent.tab_of(owner))
 
         dialog.connect("response", answered)
         dialog.connect("destroy", lambda _dialog: finish(None))

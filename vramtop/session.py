@@ -83,7 +83,7 @@ class Session:
         self.sample: Sample | None = None
         self.sample_time: float | None = None  # time.monotonic() of the last sample
         self.error = ""  # last line ssh printed
-        self.error_kind = ""  # network | auth | hostkey | noproc
+        self.error_kind = ""  # network | auth | hostkey | noproc | cancelled
         self.attempt = 0  # failed attempts in a row
         self.retry_at: float | None = None  # time.monotonic() of the next automatic retry
         self._proc: Gio.Subprocess | None = None
@@ -113,7 +113,7 @@ class Session:
         asks = bool(self.host and active_broker)
         if asks:
             self._active_broker = active_broker
-            self._run, env = active_broker.begin(self.host.target, self.host.name)
+            self._run, env = active_broker.begin(self.host.target, self.host.name, self)
             for name, value in env.items():
                 launcher.setenv(name, value, True)
         try:
@@ -158,6 +158,15 @@ class Session:
         if self._proc:
             self._proc.send_signal(signal.SIGTERM)
             self._proc = None
+
+    def login_cancelled(self) -> None:
+        """The user closed the password prompt: stop, and do not retry on our own."""
+        self.stop()
+        self.state = "disconnected"
+        self.error = "Login cancelled."
+        self.error_kind = "cancelled"
+        self.retry_at = None
+        self.on_change()
 
     def reconnect(self) -> None:
         self.attempt = 0

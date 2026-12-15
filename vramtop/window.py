@@ -490,6 +490,9 @@ class Window(Adw.ApplicationWindow):
         if session.broker and not any(t.host and t.host.target == target for t in self.tab_list):
             session.broker.forget(target)
 
+    def tab_of(self, session_) -> HostTab | None:
+        return next((t for t in self.tab_list if session_ and t.session is session_), None)
+
     def confirm_remove(self, tab: HostTab | None, parent: Gtk.Window | None = None) -> None:
         if not tab or not tab.host:  # Local cannot be removed
             return

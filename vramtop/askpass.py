@@ -60,12 +60,13 @@ class _Run:
 
     target: str
     name: str
+    owner: object = None  # the Session behind this attempt; told when the user cancels
     answered: set[str] = field(default_factory=set)  # prompts already answered in this attempt
 
 
 class Broker:
     def __init__(self, prompt_user):
-        # prompt_user(host name, ssh's prompt, done): show the prompt, then call
+        # prompt_user(host name, ssh's prompt, done, owner): show the prompt, then call
         # done(answer) or done(None) when the user cancels.
         self.prompt_user = prompt_user
         self._answers: dict[tuple[str, str], str] = {}  # (target, prompt) -> answer; memory only
@@ -152,10 +153,14 @@ class Broker:
 
     # Connection attempts.
 
-    def begin(self, target: str, name: str) -> tuple[str, dict[str, str]]:
-        """Register a connection attempt. Returns its id and the environment for ssh."""
+    def begin(self, target: str, name: str, owner=None) -> tuple[str, dict[str, str]]:
+        """Register a connection attempt. Returns its id and the environment for ssh.
+
+        A cancelled prompt calls owner.login_cancelled(): ssh treats a failed askpass as an
+        empty password and would ask again, so the attempt itself has to end.
+        """
         run = secrets.token_hex(16)  # also proves that a request comes from our own ssh
-        self._runs[run] = _Run(target, name)
+        self._runs[run] = _Run(target, name, owner)
         return run, {
             "SSH_ASKPASS": os.path.join(self._dir, "askpass"),
             "SSH_ASKPASS_REQUIRE": "force",  # use it even though there is no terminal
@@ -222,6 +227,8 @@ class Broker:
                 self._answers[key] = answer
                 run.answered.add(key[1])
             reply(answer)
+            if answer is None and run_id in self._runs and run.owner:
+                run.owner.login_cancelled()  # ends the run, dropping its queued prompts
             self._next()
 
-        self.prompt_user(run.name, key[1], done)
+        self.prompt_user(run.name, key[1], done, run.owner)

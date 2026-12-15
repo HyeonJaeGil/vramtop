@@ -358,6 +358,8 @@ def _gib(mib: int | None) -> str:
 def _advice(v: HostState) -> str:
     if v.error_kind == "auth":
         return f"Not retrying. Reconnect to try again, or check `ssh {v.target}` in a terminal."
+    if v.error_kind == "cancelled":
+        return "Not retrying. Reconnect to log in again."
     if v.error_kind == "hostkey":
         return f"Not retrying. Run `ssh {v.target}` in a terminal once to verify the host key."
     if v.error_kind == "noproc":
