@@ -115,7 +115,7 @@ class Session:
         asks = bool(self.host and active_broker)
         if asks:
             self._active_broker = active_broker
-            self._run, env = active_broker.begin(self.host.target, self.host.name, self)
+            self._run, env = active_broker.begin(self.host.login_id, self.host.name, self)
             for name, value in env.items():
                 launcher.setenv(name, value, True)
         try:
@@ -212,6 +212,8 @@ class Session:
             return
         sample = self._parser.feed(line)
         if sample:
+            if self.state != "connected" and self._run and self._active_broker:
+                self._active_broker.confirm(self._run)  # logged in: answers were right
             self.sample = sample
             self.sample_time = time.monotonic()
             self.state = "connected"
@@ -260,7 +262,7 @@ class Session:
         if self._run and self._active_broker:
             self._active_broker.end(self._run)
             if kind == "auth" and self.host:
-                self._active_broker.forget(self.host.target)
+                self._active_broker.forget(self.host.login_id)
             self._run = ""
             self._active_broker = None
         if kind == "network":

@@ -18,7 +18,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
 from . import APP_ID, session
-from .askpass import Broker, open_keyring, rememberable
+from .askpass import Broker, open_keyring, storable
 from .config import load_config
 from .window import Window, shortcuts
 
@@ -91,11 +91,16 @@ class App(Adw.Application):
         )
         entry = Gtk.PasswordEntry(show_peek_icon=True, activates_default=True)
         dialog.get_message_area().append(entry)
+        # The main window, even when the prompt sits on Preferences. Without a tab (a
+        # Test Connection probe) there is nothing to remove and nothing that could later
+        # clear a stored password, so neither is offered.
+        win = next((w for w in self.get_windows() if isinstance(w, Window)), None)
+        tab = win.tab_for_session(owner) if win else None
         remember = None
-        if session.broker and session.broker.keyring and rememberable(prompt):
+        if tab and session.broker and session.broker.keyring and storable(prompt):
             remember = Gtk.CheckButton(label="Remember in the keyring")
             dialog.get_message_area().append(remember)
-        remove = REMOVE if isinstance(parent, Window) and parent.tab_of(owner) else None
+        remove = REMOVE if tab else None
         if remove:
             dialog.add_button("Remove Server", remove).add_css_class("destructive-action")
         dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
@@ -103,19 +108,21 @@ class App(Adw.Application):
         dialog.set_default_response(Gtk.ResponseType.ACCEPT)
         settled = False
 
-        def finish(answer: str | None) -> None:
+        def finish(answer: str | None, keep: bool = False) -> None:
             nonlocal settled
             if settled:
                 return
             settled = True
-            done(answer, bool(remember and remember.get_active()))
+            done(answer, keep)
 
         def answered(dialog, response):
-            text = entry.get_text()
-            dialog.destroy()
-            finish(text if response == Gtk.ResponseType.ACCEPT else None)
+            # Read everything first, and settle before destroy() can emit "destroy".
+            text = entry.get_text() if response == Gtk.ResponseType.ACCEPT else None
+            keep = bool(remember and remember.get_active())
             if remove and response == remove:
-                parent.confirm_remove(parent.tab_of(owner))
+                win.confirm_remove(tab, parent=parent)
+            finish(text, keep)
+            dialog.destroy()
 
         dialog.connect("response", answered)
         dialog.connect("destroy", lambda _dialog: finish(None))

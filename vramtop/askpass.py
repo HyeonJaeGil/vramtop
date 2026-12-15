@@ -63,11 +63,22 @@ class _Run:
     name: str
     owner: object = None  # the Session behind this attempt; told when the user cancels
     answered: set[str] = field(default_factory=set)  # prompts already answered in this attempt
+    to_store: dict = field(default_factory=dict)  # keyring writes held until login succeeds
 
 
 def rememberable(prompt: str) -> bool:
     """A verification code is good once, so only passwords and passphrases are kept."""
+    if re.search("one-time|otp|code", prompt, re.IGNORECASE):
+        return False
     return bool(re.search("password|passphrase", prompt, re.IGNORECASE))
+
+
+def storable(prompt: str) -> bool:
+    """What may go to the keyring. Not key passphrases: the prompt text is matched, and a
+    server can send any text as a keyboard-interactive prompt, so a stored passphrase could
+    be handed to a server that imitates ssh's local "Enter passphrase for key" prompt.
+    ssh-agent is the place for those."""
+    return rememberable(prompt) and "passphrase" not in prompt.lower()
 
 
 class Keyring:
@@ -107,10 +118,11 @@ class Keyring:
             None, self._finisher(self._secret.password_store_finish),
         )  # fmt: skip
 
-    def clear(self, target: str) -> None:
+    def clear(self, target: str, prompt: str | None = None) -> None:
+        attrs = {"target": target} if prompt is None else self._attrs((target, prompt))
         self._secret.password_clear(
             self._schema,
-            {"target": target},
+            attrs,
             None,
             self._finisher(self._secret.password_clear_finish),
         )
@@ -250,6 +262,15 @@ class Broker:
                     kept.append(item)
             self._queue = kept
 
+    def confirm(self, run_id: str) -> None:
+        """The login worked: keep what the user asked to remember."""
+        run = self._runs.get(run_id)
+        if run and self.keyring:
+            for key, answer in run.to_store.items():
+                self.keyring.store(key, answer)
+        if run:
+            run.to_store.clear()
+
     def forget(self, target: str) -> None:
         """Authentication failed: what is remembered for this host is wrong."""
         self._answers = {key: a for key, a in self._answers.items() if key[0] != target}
@@ -272,12 +293,12 @@ class Broker:
             self.keyring
             and key not in self._answers
             and key not in self._looked_up
-            and rememberable(prompt)
+            and storable(prompt)
         ):
             self._looked_up.add(key)  # once per app run: a refused one is not fetched again
 
             def found(value: str | None) -> None:
-                if value is not None:
+                if value is not None and key in self._looked_up:  # not forgotten meanwhile
                     self._answers[key] = value
                 self.ask(run_id, prompt, kind, reply)
 
@@ -288,7 +309,9 @@ class Broker:
             reply(self._answers[key])
             return
         # Asked twice in one attempt: the remembered answer was refused.
-        self._answers.pop(key, None)
+        if self._answers.pop(key, None) is not None and self.keyring:
+            self.keyring.clear(*key)
+        run.to_store.pop(key, None)
         self._queue.append((run_id, run, key, reply))
         self._next()
 
@@ -310,11 +333,11 @@ class Broker:
             if answer is not None and run_id in self._runs and rememberable(key[1]):
                 self._answers[key] = answer
                 run.answered.add(key[1])
-                if self.keyring:
+                if self.keyring and storable(key[1]):
                     if remember:
-                        self.keyring.store(key, answer)
+                        run.to_store[key] = answer  # stored by confirm() once it worked
                     else:  # a new answer without Remember: an old stored one is stale
-                        self.keyring.clear(key[0])
+                        self.keyring.clear(*key)
             reply(answer)
             if answer is None and run_id in self._runs and run.owner:
                 run.owner.login_cancelled()  # ends the run, dropping its queued prompts

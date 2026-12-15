@@ -90,7 +90,7 @@ class ServerDialog(Adw.Window):
 
         note = Gtk.Label(
             label="If the server asks for a password, vramtop asks you when it connects and "
-            "keeps it until you quit. It is not saved.",
+            "keeps it until you quit, or in the keyring if you tick Remember.",
             xalign=0,
             wrap=True,
         )

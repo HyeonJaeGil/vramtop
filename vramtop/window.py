@@ -474,23 +474,24 @@ class Window(Adw.ApplicationWindow):
         def done(host: Host) -> None:
             if tab not in self.tab_list or not tab.host:
                 return
+            old_login = tab.host.login_id
             old_target = tab.host.target
             if old_target in self.expanded and old_target != host.target:
                 self.expanded.discard(old_target)
                 self.expanded.add(host.target)
             tab.host = host
-            if old_target != host.target:
-                self._forget_if_unused(old_target)
+            if old_login != host.login_id:
+                self._forget_if_unused(old_login)
             self._save_hosts()
             tab.restart()
 
         ServerDialog(parent or self, tab.host, done).present()
 
     def _forget_if_unused(self, target: str) -> None:
-        if session.broker and not any(t.host and t.host.target == target for t in self.tab_list):
+        if session.broker and not any(t.host and t.host.login_id == target for t in self.tab_list):
             session.broker.forget(target)
 
-    def tab_of(self, session_) -> HostTab | None:
+    def tab_for_session(self, session_) -> HostTab | None:
         return next((t for t in self.tab_list if session_ and t.session is session_), None)
 
     def confirm_remove(self, tab: HostTab | None, parent: Gtk.Window | None = None) -> None:
@@ -517,7 +518,7 @@ class Window(Adw.ApplicationWindow):
     def remove_host(self, tab: HostTab) -> None:
         if tab.session:
             tab.session.stop()
-        old_target = tab.host.target if tab.host else None
+        old_target = tab.host.login_id if tab.host else None
         self.tab_list.remove(tab)
         if old_target:
             self._forget_if_unused(old_target)

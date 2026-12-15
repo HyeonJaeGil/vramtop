@@ -140,8 +140,10 @@ class FakeKeyring:
     def store(self, key, value):
         self.stored[key] = value
 
-    def clear(self, target):
-        self.stored = {k: v for k, v in self.stored.items() if k[0] != target}
+    def clear(self, target, prompt=None):
+        self.stored = {
+            k: v for k, v in self.stored.items() if k[0] != target or prompt not in (None, k[1])
+        }
 
 
 def test_remembered_password_is_stored_and_used_after_restart():
@@ -150,6 +152,8 @@ def test_remembered_password_is_stored_and_used_after_restart():
     broker = Broker(lambda name, prompt, done, owner=None: done("secret", True), keyring)
     run, _ = broker.begin("gpu-box", "GPU box")
     broker.ask(run, PASSWORD, "", replies.append)
+    assert keyring.stored == {}  # not before the login has worked
+    broker.confirm(run)
     assert keyring.stored == {("gpu-box", PASSWORD): "secret"}
 
     shown = []
@@ -178,3 +182,51 @@ def test_verification_codes_never_reach_the_keyring():
     run, _ = broker.begin("gpu-box", "GPU box")
     broker.ask(run, "Verification code: ", "", [].append)
     assert keyring.stored == {}
+
+
+def test_refused_password_never_reaches_the_keyring_and_old_one_is_dropped():
+    keyring = FakeKeyring({("gpu-box", PASSWORD): "old", ("gpu-box", "Other password: "): "o"})
+    broker = Broker(lambda name, prompt, done, owner=None: done("typo", True), keyring)
+    run, _ = broker.begin("gpu-box", "GPU box")
+    broker.ask(run, PASSWORD, "", [].append)  # "old" from the keyring
+    broker.ask(run, PASSWORD, "", [].append)  # refused; the user types "typo", ticked
+    broker.ask(run, PASSWORD, "", [].append)  # refused again; then the user gives up
+    broker.end(run)
+    assert keyring.stored == {("gpu-box", "Other password: "): "o"}  # only that prompt
+
+
+def test_passphrases_and_one_time_passwords_stay_out_of_the_keyring():
+    from vramtop.askpass import rememberable, storable
+
+    assert storable(PASSWORD)
+    assert not storable("Enter passphrase for key '/home/me/.ssh/id_ed25519': ")
+    assert rememberable("Enter passphrase for key '/home/me/.ssh/id_ed25519': ")
+    assert not rememberable("One-time password (OATH) for `me': ")
+    assert not rememberable("Verification code: ")
+
+
+def test_lookup_answer_is_dropped_when_forgotten_meanwhile():
+    class SlowKeyring(FakeKeyring):
+        pending = None
+
+        def lookup(self, key, done):
+            if self.pending is None:  # the first lookup hangs, then returns a stale value
+                self.pending = lambda: done("stale")
+            else:
+                super().lookup(key, done)
+
+    keyring = SlowKeyring()
+    shown = []
+    broker = Broker(lambda name, prompt, done, owner=None: shown.append(prompt), keyring)
+    run, _ = broker.begin("gpu-box", "GPU box")
+    broker.ask(run, PASSWORD, "", [].append)
+    broker.forget("gpu-box")  # authentication failed elsewhere while the keyring was slow
+    keyring.pending()
+    assert shown == [PASSWORD]  # asked, not answered with the stale value
+
+
+def test_login_id_tells_ports_apart():
+    from vramtop.config import Host
+
+    assert Host("a", "me@box").login_id == "me@box"
+    assert Host("b", "me@box", port=2222).login_id == "me@box:2222"

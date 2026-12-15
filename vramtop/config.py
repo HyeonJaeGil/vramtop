@@ -17,6 +17,12 @@ class Host:
     port: int | None = None
     identity_file: str | None = None  # a path; key material is never stored
 
+    @property
+    def login_id(self) -> str:
+        """What remembered answers are filed under: the same name on another port is
+        another server."""
+        return f"{self.target}:{self.port}" if self.port else self.target
+
 
 def _default_shortcuts() -> dict[str, list[str]]:
     return {
