@@ -4,13 +4,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.1.0] - 2026-12-15
 
 ### Added
 
-- "Remember in the keyring" option on the password prompt: the password or passphrase is
-  kept in the desktop keyring (libsecret) and used after a restart. Cleared when the
-  server rejects it or is removed.
+- "Remember in the keyring" option on the password prompt: the password is kept in the
+  desktop keyring (libsecret) once the login works, and used after a restart. Cleared
+  when the server rejects it or is removed. Key passphrases and one-time passwords are
+  never stored; use `ssh-agent` or an SSH key for those.
 - Remove Server button on the password prompt.
 
 ### Fixed
@@ -55,5 +56,6 @@ Initial public release.
 - `vramtop --dump [--host NAME]` CLI mode outputting a sample as JSON.
 - `.deb` package for Ubuntu 22.04 and newer.
 
+[1.1.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v1.1.0
 [1.0.1]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v1.0.1
 [1.0.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v1.0.0
