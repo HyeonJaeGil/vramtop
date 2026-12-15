@@ -4,6 +4,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-12-15
+
+### Fixed
+
+- Window drags no longer stutter on X11 with the NVIDIA driver: the app now defaults to
+  GTK's Cairo renderer (`GSK_RENDERER=cairo`); set `GSK_RENDERER` to override.
+
 ## [1.0.0] - 2026-12-15
 
 Initial public release.
@@ -31,4 +38,5 @@ Initial public release.
 - `vramtop --dump [--host NAME]` CLI mode outputting a sample as JSON.
 - `.deb` package for Ubuntu 22.04 and newer.
 
+[1.0.1]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v1.0.1
 [1.0.0]: https://github.com/HyeonJaeGil/vramtop/releases/tag/v1.0.0
