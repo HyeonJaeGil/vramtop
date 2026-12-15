@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import signal
 import sys
 from pathlib import Path
 
 import gi
+
+# The window is drawn with Cairo anyway; GTK's GL renderer gains nothing here and
+# stutters on window drags under X11 with the NVIDIA driver. A user value still wins.
+os.environ.setdefault("GSK_RENDERER", "cairo")
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
