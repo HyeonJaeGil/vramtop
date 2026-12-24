@@ -19,6 +19,7 @@ def test_missing_file_is_created_with_defaults():
     assert data["version"] == 1
     assert data["interval_seconds"] == 1
     assert data["cores_shown"] == 16
+    assert data["opacity_percent"] == 100
     assert data["shortcuts"]["next_tab"] == ["<Control>Right", "<Control>Page_Down"]
     assert data["hosts"] == []
 
@@ -40,6 +41,15 @@ def test_out_of_range_values_are_clamped():
     config.config_path().write_text('{"interval_seconds": 99, "cores_shown": 1}')
     cfg, _ = config.load_config()
     assert (cfg.interval_seconds, cfg.cores_shown) == (10, 4)
+
+
+def test_opacity_round_trip_and_clamping():
+    cfg = Config(opacity_percent=65)
+    config.save_config(cfg)
+    assert config.load_config() == (cfg, False)
+    for stored, loaded in ((0, 30), (250, 100)):
+        config.config_path().write_text(json.dumps({"opacity_percent": stored}))
+        assert config.load_config()[0].opacity_percent == loaded
 
 
 @pytest.mark.parametrize(

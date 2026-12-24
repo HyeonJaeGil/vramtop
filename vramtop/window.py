@@ -230,6 +230,7 @@ class Window(Adw.ApplicationWindow):
     def __init__(self, app, config: Config, recovered: bool):
         super().__init__(application=app, title="vramtop")
         self.config = config
+        self.set_opacity(config.opacity_percent / 100)
         state = load_state()
 
         def saved(key: str, default: int, minimum: int = 0) -> int:
@@ -533,6 +534,7 @@ class Window(Adw.ApplicationWindow):
     def apply_settings(self, restart: bool) -> None:
         """Preferences changed. A new interval needs new collectors; the rest is a redraw."""
         save_config(self.config)
+        self.set_opacity(self.config.opacity_percent / 100)
         for tab in self.tab_list:
             if restart:
                 tab.restart()

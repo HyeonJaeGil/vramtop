@@ -44,6 +44,7 @@ class Preferences(Adw.PreferencesWindow):
                 256,
             )
         )
+        general.add(self._opacity_row())
 
         self.servers = Adw.PreferencesGroup(title="Servers")
         page.add(self.servers)
@@ -91,6 +92,28 @@ class Preferences(Adw.PreferencesWindow):
         row.add_suffix(spin)
         if unit:
             row.add_suffix(Gtk.Label(label=unit))
+        return row
+
+    def _opacity_row(self) -> Adw.ActionRow:
+        scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 30, 100, 5)
+        scale.set_value(self.win.config.opacity_percent)
+        scale.set_draw_value(True)
+        scale.set_value_pos(Gtk.PositionType.LEFT)
+        scale.set_size_request(200, -1)
+        scale.set_valign(Gtk.Align.CENTER)
+
+        def changed(scale):
+            # A drag reports every pixel: snap to the step, and save only on a new step.
+            percent = round(scale.get_value() / 5) * 5
+            scale.set_value(percent)
+            if percent != self.win.config.opacity_percent:
+                self.win.config.opacity_percent = percent
+                self.win.apply_settings(restart=False)
+
+        scale.connect("value-changed", changed)
+        row = Adw.ActionRow(title="Window opacity", subtitle="30 to 100 percent")
+        row.add_suffix(scale)
+        row.add_suffix(Gtk.Label(label="%"))
         return row
 
     def fill_servers(self) -> None:

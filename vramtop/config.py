@@ -35,6 +35,7 @@ def _default_shortcuts() -> dict[str, list[str]]:
 class Config:
     interval_seconds: int = 1
     cores_shown: int = 16
+    opacity_percent: int = 100  # 30 is the floor, so the window never becomes invisible
     shortcuts: dict[str, list[str]] = field(default_factory=_default_shortcuts)
     hosts: list[Host] = field(default_factory=list)
 
@@ -88,6 +89,7 @@ def _from_json(data: dict) -> Config:
     cfg = Config(
         interval_seconds=_clamp(data.get("interval_seconds", 1), 1, 10),
         cores_shown=_clamp(data.get("cores_shown", 16), 4, 256),
+        opacity_percent=_clamp(data.get("opacity_percent", 100), 30, 100),
     )
     shortcuts = data.get("shortcuts", {})
     if not isinstance(shortcuts, dict):
@@ -162,6 +164,7 @@ def save_config(cfg: Config) -> None:
             "version": 1,
             "interval_seconds": cfg.interval_seconds,
             "cores_shown": cfg.cores_shown,
+            "opacity_percent": cfg.opacity_percent,
             "shortcuts": cfg.shortcuts,
             "hosts": hosts,
         },
