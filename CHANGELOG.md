@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A Window opacity slider in Preferences, from 30 to 100 percent, that makes the whole
   window translucent. It needs a compositing window manager.
+- One-click update: vramtop installed from the .deb looks for a new release on GitHub
+  at start and once a day. When there is one, an Update button appears in the header
+  bar and an "Update to X.Y.Z" item in the top bar menu; it shows the release notes,
+  installs the new .deb after asking for your password, and offers to restart.
+  "Check for updates" in Preferences turns this off.
 
 ## [1.3.0] - 2026-12-15
 

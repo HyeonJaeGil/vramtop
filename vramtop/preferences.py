@@ -32,6 +32,15 @@ class Preferences(Adw.PreferencesWindow):
         )
         row.add_suffix(start)
         general.add(row)
+        updates = Gtk.Switch(active=win.config.check_updates, valign=Gtk.Align.CENTER)
+        updates.connect("notify::active", self._on_updates_toggled)
+        row = Adw.ActionRow(
+            title="Check for updates",
+            subtitle="Look for a new version on GitHub once a day",
+            activatable_widget=updates,
+        )
+        row.add_suffix(updates)
+        general.add(row)
         general.add(
             self._number_row("Refresh interval", "1 to 10 seconds", "interval_seconds", 1, 10, "s")
         )
@@ -77,6 +86,11 @@ class Preferences(Adw.PreferencesWindow):
             autostart.set_enabled(desired)
         except OSError:
             switch.set_active(not desired)
+
+    def _on_updates_toggled(self, switch: Gtk.Switch, _param) -> None:
+        self.win.config.check_updates = switch.get_active()
+        self.win.apply_settings(restart=False)
+        self.win.check_updates()
 
     def _number_row(self, title, subtitle, field, low, high, unit="") -> Adw.ActionRow:
         spin = Gtk.SpinButton.new_with_range(low, high, 1)

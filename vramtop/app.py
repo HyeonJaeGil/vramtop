@@ -32,6 +32,7 @@ class App(Adw.Application):
         self.smoke = smoke
         self.failed = False
         self._quitting = False
+        self.restarting = False
         self._signal_sources: list[int] = []
         self._orig_excepthook = None
         self._tray: Tray | None = None
@@ -51,6 +52,9 @@ class App(Adw.Application):
         quit_action = Gio.SimpleAction.new("quit", None)
         quit_action.connect("activate", self._on_quit)
         self.add_action(quit_action)
+        restart_action = Gio.SimpleAction.new("restart", None)
+        restart_action.connect("activate", self._on_restart)
+        self.add_action(restart_action)
         connection = self.get_dbus_connection()
         if connection:
             self._tray = Tray(
@@ -147,6 +151,15 @@ class App(Adw.Application):
                 window.save_state()
         self.quit()
 
+    def _on_restart(self, *_args) -> None:
+        """After an update: quit as usual, then run() starts the new version."""
+        self.restarting = True
+        self._on_quit()
+
+    def set_tray_update(self, label: str | None, action=None) -> None:
+        if self._tray:
+            self._tray.set_update(label, action)
+
     def _on_signal(self) -> bool:
         if not self._quitting:
             self._quitting = True
@@ -196,4 +209,12 @@ class App(Adw.Application):
 
 def run(smoke: bool = False) -> int:
     app = App(smoke)
-    return app.run(None) or int(app.failed)
+    status = app.run(None) or int(app.failed)
+    if app.restarting:
+        # Everything is torn down and the bus name is free again. Only the installed
+        # launcher updates itself, so argv[0] is /usr/bin/vramtop.
+        try:
+            os.execv(sys.argv[0], [sys.argv[0]])
+        except OSError:
+            pass  # nothing to start: the user opens vramtop again
+    return status

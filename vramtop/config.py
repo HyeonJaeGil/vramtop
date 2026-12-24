@@ -38,6 +38,7 @@ class Config:
     opacity_percent: int = 100  # 30 is the floor, so the window never becomes invisible
     shortcuts: dict[str, list[str]] = field(default_factory=_default_shortcuts)
     hosts: list[Host] = field(default_factory=list)
+    check_updates: bool = True
 
 
 def _xdg(variable: str, fallback: str) -> Path:
@@ -97,6 +98,9 @@ def _from_json(data: dict) -> Config:
     for key, accels in shortcuts.items():
         if key in cfg.shortcuts and isinstance(accels, list):
             cfg.shortcuts[key] = [str(a) for a in accels]
+    cfg.check_updates = data.get("check_updates", True)
+    if not isinstance(cfg.check_updates, bool):
+        raise TypeError("check_updates must be a boolean")
     hosts = data.get("hosts", [])
     if not isinstance(hosts, list):
         raise TypeError("hosts must be a list")
@@ -166,6 +170,7 @@ def save_config(cfg: Config) -> None:
             "cores_shown": cfg.cores_shown,
             "opacity_percent": cfg.opacity_percent,
             "shortcuts": cfg.shortcuts,
+            "check_updates": cfg.check_updates,
             "hosts": hosts,
         },
     )

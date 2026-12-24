@@ -22,10 +22,11 @@ def test_missing_file_is_created_with_defaults():
     assert data["opacity_percent"] == 100
     assert data["shortcuts"]["next_tab"] == ["<Control>Right", "<Control>Page_Down"]
     assert data["hosts"] == []
+    assert data["check_updates"] is True
 
 
 def test_round_trip_keeps_hosts_and_omits_unset_fields():
-    cfg = Config(interval_seconds=5)
+    cfg = Config(interval_seconds=5, check_updates=False)
     cfg.hosts = [Host("gpu-box", "gpu-box"), Host("lab", "me@10.0.0.12", 2222, "~/.ssh/id_ed25519")]
     config.save_config(cfg)
     assert config.load_config() == (cfg, False)
@@ -63,6 +64,7 @@ def test_opacity_round_trip_and_clamping():
         '{"hosts": [{"target": "gpu-box", "port": 70000}]}',
         '{"hosts": [{"target": "gpu-box", "port": true}]}',
         '{"interval_seconds": true}',
+        '{"check_updates": "no"}',
     ],
 )
 def test_unreadable_file_is_kept_as_bak(text):

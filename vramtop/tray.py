@@ -90,6 +90,7 @@ class Tray:
         # extension opens this menu on a single left click and sends Activate only on a
         # double click, so the menu offers Show as well.
         self.items = {1: ("Show vramtop", show), 2: ("Preferences", preferences), 3: ("Quit", quit)}
+        self.revision = 1
         node = Gio.DBusNodeInfo.new_for_xml(XML)
         self._objects = [
             connection.register_object(path, node.interfaces[i], self._on_call, self._on_get)
@@ -105,6 +106,23 @@ class Tray:
         for obj in self._objects:
             self.connection.unregister_object(obj)
         self._objects.clear()
+
+    def set_update(self, label: str | None, action: Callable[[], None] | None = None) -> None:
+        """Offer an update above Quit (label is "Update to X.Y.Z"), or take the item away."""
+        quit_item = self.items.pop(3)
+        self.items.pop(4, None)
+        if label and action:
+            self.items[4] = (label, action)
+        self.items[3] = quit_item
+        self.revision += 1
+        _ignore_errors(
+            self.connection.emit_signal,
+            None,
+            MENU_PATH,
+            "com.canonical.dbusmenu",
+            "LayoutUpdated",
+            GLib.Variant("(ui)", (self.revision, 0)),
+        )
 
     def _register(self, connection, name, _owner) -> None:
         connection.call(
@@ -126,7 +144,7 @@ class Tray:
             for n, (label, _action) in self.items.items()
         ]
         root = (0, {"children-display": GLib.Variant("s", "submenu")}, children)
-        return GLib.Variant("(u(ia{sv}av))", (1, root))
+        return GLib.Variant("(u(ia{sv}av))", (self.revision, root))
 
     def _on_get(self, _conn, _sender, _path, interface, prop) -> GLib.Variant | None:
         if interface == "com.canonical.dbusmenu":

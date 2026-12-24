@@ -106,4 +106,19 @@ def test_click_shows_and_menu_runs_its_items(bus):
         call(client, server, MENU_PATH, menu, "Event", args, "()")
     assert done == ["show", "show", "prefs", "quit"]
 
+    def labels():
+        args = GLib.Variant("(iias)", (0, -1, []))
+        _rev, (_root, _props, children) = call(
+            client, server, MENU_PATH, menu, "GetLayout", args, "(u(ia{sv}av))"
+        )
+        return [props["label"] for _n, props, _ in children]
+
+    tray.set_update("Update to 9.9.9", lambda: done.append("update"))
+    assert labels() == ["Show vramtop", "Preferences", "Update to 9.9.9", "Quit"]
+    args = GLib.Variant("(isvu)", (4, "clicked", GLib.Variant("s", ""), 0))
+    call(client, server, MENU_PATH, menu, "Event", args, "()")
+    assert done[-1] == "update"
+    tray.set_update(None)
+    assert labels() == ["Show vramtop", "Preferences", "Quit"]
+
     tray.close()

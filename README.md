@@ -30,3 +30,7 @@ config show up as suggestions. Right-click a tab to edit or remove it.
 Closing the window hides it and keeps vramtop running. Launch it again to
 show the window, or use the vramtop icon in the top bar. Use `Ctrl+Q` or Quit in
 the menu to exit.
+
+vramtop looks for a new version once a day and shows an Update button when
+there is one. Clicking it installs the update; you can turn the check off in
+Preferences.

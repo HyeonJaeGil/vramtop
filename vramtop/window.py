@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import io
 import math
+import threading
 import time
 
 import cairo
@@ -14,7 +15,7 @@ gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk
 
-from . import APP_ID, __version__, session
+from . import APP_ID, __version__, session, update
 from .config import Config, Host, load_state, save_config, save_state
 from .dialogs import ServerDialog
 from .host_view import HostView
@@ -265,6 +266,13 @@ class Window(Adw.ApplicationWindow):
         menu.append("About vramtop", "win.about")
         menu.append("Quit", "app.quit")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
+        # Hidden until a newer release is found; packed second, so left of the menu.
+        self.update_button = Gtk.Button(label="Update", visible=False)
+        self.update_button.add_css_class("suggested-action")
+        self.update_button.connect("clicked", self._confirm_update)
+        header.pack_end(self.update_button)
+        self._update: update.Update | None = None
+        self._update_busy = False  # installing, or installed and waiting for the restart
 
         self.tabs = Adw.TabView(vexpand=True)
         self.tabs.connect("close-page", self._on_close_page)
@@ -317,6 +325,8 @@ class Window(Adw.ApplicationWindow):
         self._select(min(saved("tab", 0, 0), len(self.tab_list) - 1))
 
         self._tick_source = GLib.timeout_add_seconds(1, self._tick)
+        self._update_source = GLib.timeout_add_seconds(24 * 60 * 60, self.check_updates)
+        self.check_updates()
         self._style_handler = Adw.StyleManager.get_default().connect("notify::dark", self._redraw)
         self.connect("notify::visible", self._on_visible)
         # Closing the window only hides it: the connections stay up and starting vramtop
@@ -372,6 +382,9 @@ class Window(Adw.ApplicationWindow):
         if self._tick_source:
             GLib.source_remove(self._tick_source)
             self._tick_source = 0
+        if self._update_source:
+            GLib.source_remove(self._update_source)
+            self._update_source = 0
         if self._style_handler:
             Adw.StyleManager.get_default().disconnect(self._style_handler)
             self._style_handler = 0
@@ -540,6 +553,101 @@ class Window(Adw.ApplicationWindow):
                 tab.restart()
             else:
                 tab.refresh()
+
+    # Updates. Only a .deb install looks for them; --smoke never touches the network.
+
+    def check_updates(self) -> bool:
+        """At start, once a day and when the setting changes. Never blocks: a thread asks."""
+        if not self.config.check_updates:
+            self._set_update(None)
+        elif update.installed_from_deb() and not self.get_application().smoke:
+
+            def work():
+                GLib.idle_add(self._set_update, update.check(__version__))
+
+            threading.Thread(target=work, daemon=True).start()
+        return GLib.SOURCE_CONTINUE
+
+    def _set_update(self, found: update.Update | None) -> None:
+        if self._update_busy:
+            return
+        if not self.config.check_updates:
+            found = None  # switched off while the answer was on its way
+        self._update = found
+        label = f"Update to {found.version}" if found else None
+        self.update_button.set_visible(bool(found))
+        self.update_button.set_tooltip_text(label)
+        self.get_application().set_tray_update(label, self._confirm_update)
+
+    def _confirm_update(self, *_args) -> None:
+        found = self._update
+        if not found or self._update_busy:
+            return
+        self.present()  # from the tray, the window may be hidden
+        dialog = Gtk.MessageDialog(
+            transient_for=self,
+            modal=True,
+            text=f"Update vramtop to {found.version}?",
+            secondary_text=f"Version {__version__} is installed. "
+            "Installing asks for your password.",
+        )
+        if found.notes:
+            notes = Gtk.Label(label=found.notes, xalign=0, yalign=0, wrap=True, selectable=True)
+            scroller = Gtk.ScrolledWindow(
+                child=notes,
+                hscrollbar_policy=Gtk.PolicyType.NEVER,
+                propagate_natural_height=True,
+                max_content_height=300,
+            )
+            dialog.get_message_area().append(scroller)
+        dialog.add_button("Cancel", Gtk.ResponseType.CANCEL)
+        dialog.add_button("Update", Gtk.ResponseType.ACCEPT).add_css_class("suggested-action")
+        dialog.set_default_response(Gtk.ResponseType.ACCEPT)
+
+        def answered(dialog, response):
+            dialog.destroy()
+            if response == Gtk.ResponseType.ACCEPT:
+                self._install_update(found)
+
+        dialog.connect("response", answered)
+        dialog.present()
+
+    def _install_update(self, found: update.Update) -> None:
+        if self._update_busy:
+            return
+        self._update_busy = True
+        self.update_button.set_sensitive(False)
+        progress = Adw.Toast(title=f"Updating to {found.version}…", timeout=0)
+        self.toasts.add_toast(progress)
+
+        def work():
+            try:
+                status = update.install(found.url)
+            except Exception:  # download failed, pkexec missing: all the same to the user
+                status = 1
+            GLib.idle_add(self._update_installed, status, progress)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_installed(self, status: int, progress: Adw.Toast) -> None:
+        progress.dismiss()
+        if status == 0:
+            # Stays busy: the running code is the old version until the restart.
+            self.update_button.set_visible(False)
+            self.get_application().set_tray_update(None)
+            self.toasts.add_toast(
+                Adw.Toast(
+                    title="Restart to finish updating",
+                    button_label="Restart",
+                    action_name="app.restart",
+                    timeout=0,
+                )
+            )
+            return
+        self._update_busy = False
+        self.update_button.set_sensitive(True)
+        title = "Update cancelled" if status == update.CANCELLED else "Update failed"
+        self.toasts.add_toast(Adw.Toast(title=title))
 
     # Menu
 
